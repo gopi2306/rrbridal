@@ -37,15 +37,20 @@ export class AdminCatalogueService {
       { $match: filter },
       {
         $addFields: {
-          b2bSortPriority: {
-            $cond: [{ $eq: ['$isAddedInB2B', true] }, 1, 0],
+          imageSortPriority: imagePresenceExpr(),
+          itemNameSort: {
+            $toLower: {
+              $ifNull: ['$itemName', { $ifNull: ['$shortName', { $ifNull: ['$sku', ''] }] }],
+            },
           },
+          skuSort: { $toLower: { $ifNull: ['$sku', ''] } },
         },
       },
       {
         $sort: {
-          b2bSortPriority: -1,
-          itemName: 1,
+          imageSortPriority: -1,
+          itemNameSort: 1,
+          skuSort: 1,
         },
       },
       { $skip: (page - 1) * limit },
@@ -399,6 +404,50 @@ function normalizeBundlePieces(value: unknown) {
 function availableBundlesFromStock(stockPieces: number, bundlePieces: number) {
   if (bundlePieces <= 1) return Math.max(0, Math.round(stockPieces));
   return Math.max(0, Math.round(stockPieces / bundlePieces));
+}
+
+/** 1 when the product has at least one non-empty image URL, otherwise 0. */
+function imagePresenceExpr(): Document {
+  const urlsFrom = (field: string, fromObject: boolean): Document => ({
+    $map: {
+      input: { $cond: [{ $isArray: `$${field}` }, `$${field}`, []] },
+      as: 'entry',
+      in: fromObject
+        ? {
+            $cond: [
+              { $eq: [{ $type: '$$entry' }, 'string'] },
+              '$$entry',
+              { $ifNull: ['$$entry.url', ''] },
+            ],
+          }
+        : {
+            $cond: [{ $eq: [{ $type: '$$entry' }, 'string'] }, '$$entry', ''],
+          },
+    },
+  });
+
+  return {
+    $cond: [
+      {
+        $gt: [
+          {
+            $size: {
+              $filter: {
+                input: { $concatArrays: [urlsFrom('mediaItems', true), urlsFrom('mediaUrls', false)] },
+                as: 'url',
+                cond: {
+                  $gt: [{ $strLenCP: { $trim: { input: { $ifNull: ['$$url', ''] } } } }, 0],
+                },
+              },
+            },
+          },
+          0,
+        ],
+      },
+      1,
+      0,
+    ],
+  };
 }
 
 function resolveImages(source: DatabaseSource, product: Document): string[] {

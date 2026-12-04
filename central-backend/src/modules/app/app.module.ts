@@ -64,6 +64,7 @@ import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 import { ReportsModule } from '../reports/reports.module';
 import { BarcodeLabelDesignsModule } from '../barcode-label-designs/barcode-label-design.module';
 import { StorePosModule } from '../store-pos/store-pos.module';
+import { CatalogxModule } from '../catalogx/catalogx.module';
 
 
 @Module({
@@ -137,6 +138,7 @@ import { StorePosModule } from '../store-pos/store-pos.module';
     WhatsAppModule,
     ReportsModule,
     BarcodeLabelDesignsModule,
+    CatalogxModule,
   ],
   controllers: [AppController],
 })

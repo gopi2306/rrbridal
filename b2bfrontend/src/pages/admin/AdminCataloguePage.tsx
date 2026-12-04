@@ -134,12 +134,6 @@ export function AdminCataloguePage() {
               : bundlesFromStock(stockPieces, bundlePieces),
         }
       })
-      if (published === 'all') {
-        mapped.sort((a, b) => {
-          if (a.isAddedInB2B === b.isAddedInB2B) return 0
-          return a.isAddedInB2B ? -1 : 1
-        })
-      }
       setRows(mapped)
       if (!pendingImportRef.current) setBundleDrafts({})
       setTotalPages(result.totalPages)
@@ -703,21 +697,13 @@ export function AdminCataloguePage() {
                             setNotice('')
                             try {
                               await adminToggleB2b(row.id, databaseKey, !row.isAddedInB2B)
-                              setRows((current) => {
-                                const nextState = !row.isAddedInB2B
-                                const updated = current.map((item) =>
+                              setRows((current) =>
+                                current.map((item) =>
                                   item.id === row.id
-                                    ? { ...item, isAddedInB2B: nextState }
+                                    ? { ...item, isAddedInB2B: !row.isAddedInB2B }
                                     : item,
-                                )
-                                if (published === 'all') {
-                                  updated.sort((a, b) => {
-                                    if (a.isAddedInB2B === b.isAddedInB2B) return 0
-                                    return a.isAddedInB2B ? -1 : 1
-                                  })
-                                }
-                                return updated
-                              })
+                                ),
+                              )
                               void refreshMissingImages(false)
                             } catch (reason) {
                               setError(
