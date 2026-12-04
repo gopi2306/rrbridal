@@ -7,6 +7,8 @@ import {
 } from "framer-motion";
 import type { Category } from "@/types";
 import { getHomeCollageCategories } from "@/lib/data";
+import { mediaSrc } from "@/lib/media";
+import { useSiteContent } from "@/context/SiteContentContext";
 import { OptimizedImage } from "@/components/ui/SafeImage";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import {
@@ -15,6 +17,19 @@ import {
 } from "@/hooks/useParallaxPx";
 
 const ENTRANCE_EASE = [0.16, 1, 0.3, 1] as const;
+
+function cmsCollectionsToCategories(
+  tiles: { id: string; categoryKey: string; title: string; description: string; imageUrl: string }[],
+): Category[] {
+  return tiles.map((tile) => ({
+    id: tile.categoryKey,
+    title: tile.title,
+    href: `/${tile.categoryKey}`,
+    image: mediaSrc(tile.imageUrl) || tile.imageUrl,
+    description: tile.description || "",
+    children: [],
+  }));
+}
 
 function ParallaxImage({
   cat,
@@ -203,7 +218,11 @@ function RunwayRow({
 export function CategoryCollage() {
   const reduced = usePrefersReducedMotion();
   const sectionRef = useRef<HTMLElement>(null);
-  const cats = getHomeCollageCategories();
+  const { collections } = useSiteContent();
+  const cats =
+    collections.length > 0
+      ? cmsCollectionsToCategories(collections)
+      : getHomeCollageCategories();
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
@@ -211,10 +230,12 @@ export function CategoryCollage() {
   });
   const headerY = useParallaxPx(scrollYProgress, 24, -24);
 
-  if (cats.length < 6) return null;
+  if (cats.length === 0) return null;
 
   const [featured, ...runway] = cats;
   const runwayDepths = [0.9, 0.78, 1.0, 0.85, 0.95];
+  const tileCountLabel =
+    cats.length === 1 ? "1 collection" : `${cats.length} collections`;
 
   return (
     <section
@@ -250,12 +271,11 @@ export function CategoryCollage() {
 
           <div className="flex flex-col gap-6 border-t border-outline/60 pt-8 lg:border-t-0 lg:border-l lg:pl-12 lg:pt-0">
             <p className="font-accent text-xl leading-relaxed text-ink/75 italic md:text-2xl md:leading-normal">
-              A wholesale showroom in six chapters — readymade staples, salwar
-              suites, partywear, materials, and premium occasion stock, straight
-              from Surat &amp; Hyderabad.
+              A wholesale showroom curated from live catalogue categories — factory-direct
+              stock from Surat &amp; Hyderabad.
             </p>
             <div className="flex flex-wrap gap-2">
-              {["6 collections", "Factory-direct"].map((chip) => (
+              {[tileCountLabel, "Factory-direct"].map((chip) => (
                 <span
                   key={chip}
                   className="label-caps rounded-full border border-outline/70 bg-surface/80 px-3.5 py-1.5 text-[10px] text-ink-muted"
@@ -267,33 +287,39 @@ export function CategoryCollage() {
           </div>
         </motion.header>
 
-        <FeaturedPortal
-          cat={featured}
-          reduced={reduced}
-          scrollYProgress={scrollYProgress}
-        />
+        {featured && (
+          <FeaturedPortal
+            cat={featured}
+            reduced={reduced}
+            scrollYProgress={scrollYProgress}
+          />
+        )}
 
-        <div className="mt-16 flex items-center gap-4 md:mt-24">
-          <span className="h-px flex-1 bg-outline/80" aria-hidden />
-          <p className="label-caps shrink-0 text-ink-faint">
-            More collections
-          </p>
-          <span className="h-px flex-1 bg-outline/80" aria-hidden />
-        </div>
+        {runway.length > 0 && (
+          <>
+            <div className="mt-16 flex items-center gap-4 md:mt-24">
+              <span className="h-px flex-1 bg-outline/80" aria-hidden />
+              <p className="label-caps shrink-0 text-ink-faint">
+                More collections
+              </p>
+              <span className="h-px flex-1 bg-outline/80" aria-hidden />
+            </div>
 
-        <div className="mt-10 flex flex-col gap-6 md:mt-12 md:gap-8">
-          {runway.map((cat, i) => (
-            <RunwayRow
-              key={cat.id}
-              cat={cat}
-              stagger={i}
-              reversed={i % 2 === 1}
-              reduced={reduced}
-              scrollYProgress={scrollYProgress}
-              depth={runwayDepths[i] ?? 0.85}
-            />
-          ))}
-        </div>
+            <div className="mt-10 flex flex-col gap-6 md:mt-12 md:gap-8">
+              {runway.map((cat, i) => (
+                <RunwayRow
+                  key={cat.id}
+                  cat={cat}
+                  stagger={i}
+                  reversed={i % 2 === 1}
+                  reduced={reduced}
+                  scrollYProgress={scrollYProgress}
+                  depth={runwayDepths[i] ?? 0.85}
+                />
+              ))}
+            </div>
+          </>
+        )}
 
         <motion.footer
           className="mt-16 flex flex-col items-center gap-6 border-t border-outline/60 pt-14 md:mt-24 md:flex-row md:justify-between md:pt-16"
@@ -303,11 +329,11 @@ export function CategoryCollage() {
           transition={{ duration: 0.6, ease: ENTRANCE_EASE }}
         >
           <p className="max-w-md text-center text-sm text-ink-muted md:text-left md:text-base">
-            Eleven wholesale lines in total — salwar, Pakistani suits, combo
-            packs, and more beyond this edit.
+            Browse published wholesale lines — each tile opens the live category
+            catalogue for retailers.
           </p>
           <Link
-            to="/salwar-kameez"
+            to={featured?.href || "/"}
             className="label-caps group inline-flex items-center gap-3 border-b border-gold/50 pb-1 text-gold transition-[gap,color] duration-300 hover:gap-4 hover:text-ink"
           >
             View full catalog

@@ -137,6 +137,7 @@ export function ProductFilters({
         </FilterSection>
       )}
 
+      {/* MOQ filter disabled — restore if per-product MOQ returns.
       {meta.moqOptions.length > 1 && (
         <FilterSection title="Minimum order (MOQ)">
           {meta.moqOptions.map((moq) => (
@@ -150,6 +151,7 @@ export function ProductFilters({
           ))}
         </FilterSection>
       )}
+      */}
 
       {meta.subcategoryOptions.length > 0 && (
         <FilterSection title="Subcategory">

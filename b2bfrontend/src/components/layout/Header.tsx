@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import site from '@/data/site'
 import { useShop } from '@/context/ShopContext'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { SiteMenu } from '@/components/layout/SiteMenu'
+import { mediaSrc } from '@/lib/media'
 
 function CartIcon() {
   return (
@@ -30,6 +31,7 @@ export function Header() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const { cartCount } = useShop()
+  const { branding } = useSiteContent()
   const location = useLocation()
 
   useEffect(() => {
@@ -74,9 +76,9 @@ export function Header() {
             dockSolid ? 'border-outline/80 bg-surface/92 shadow-elevated' : ''
           }`}
         >
-          <img src="/logo.png" alt={site.name} className="h-7 w-auto sm:h-8" />
+          <img src={mediaSrc(branding.logoUrl)} alt={branding.name} className="h-7 w-auto sm:h-8" />
           {/* <span className="hidden font-display text-sm font-medium tracking-tight text-ink sm:inline">
-            {site.name.split(' ')[0]}
+            {branding.name.split(' ')[0]}
           </span> */}
         </Link>
 

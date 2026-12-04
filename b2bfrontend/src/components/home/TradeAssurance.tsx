@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
-import { about } from "@/data/about";
-import site from "@/data/site";
+import { useSiteContent } from "@/context/SiteContentContext";
 import { FadeIn } from "@/components/ui/FadeIn";
 import { CountUp } from "@/components/ui/CountUp";
 
@@ -20,6 +19,7 @@ const VALUE_ICONS = [
 ] as const;
 
 export function TradeAssurance() {
+  const { branding, about } = useSiteContent();
   return (
     <section className="section-pad">
       <div className="mx-auto max-w-container-max">
@@ -28,7 +28,7 @@ export function TradeAssurance() {
             <FadeIn>
               <p className="label-caps text-brand">Our promise</p>
               <h2 className="mx-auto mt-4 max-w-3xl text-xl font-semibold leading-snug text-ink sm:text-2xl md:text-4xl">
-                {site.slogan}
+                {branding.slogan}
               </h2>
               <p className="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-ink-muted md:text-base">
                 {about.mission}
@@ -79,14 +79,14 @@ export function TradeAssurance() {
           <div className="px-4 py-6 text-center sm:px-6 md:px-10 md:py-8">
             <FadeIn delay={0.2}>
               <p className="text-sm text-ink-muted">
-                Factory-direct wholesale from {site.locationNote} — quality
+                Factory-direct wholesale from {branding.locationNote} — quality
                 checked, bulk-ready, trade-first.
               </p>
               <Link
                 to="/about"
                 className="label-caps mt-5 inline-flex text-ink-muted transition-colors hover:text-brand"
               >
-                Learn about {site.name} →
+                Learn about {branding.name} →
               </Link>
             </FadeIn>
           </div>

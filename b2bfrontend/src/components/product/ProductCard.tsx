@@ -1,14 +1,16 @@
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import type { Product } from "@/types";
-import { formatPrice } from "@/lib/data";
 import { getProductImage } from "@/lib/images";
-import { getProductShareUrl, productEnquiryUrl } from "@/lib/whatsapp";
+import { productPath } from "@/lib/api";
+import { getProductShareUrl, useProductEnquiryUrl, trackWhatsAppEnquiry } from "@/lib/whatsapp";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { useAccess } from "@/context/AccessContext";
 import { useShop } from "@/context/ShopContext";
 import { titleCase } from "@/lib/format";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { productPath } from "@/lib/api";
+import { ProductPrice } from "@/components/ui/ProductPrice";
+import { formatMinOrderLabel, getMaxOrderUnits, isBundledProduct, isProductOrderable } from "@/lib/quantity";
 
 interface ProductCardProps {
   product: Product;
@@ -17,13 +19,16 @@ interface ProductCardProps {
 export function ProductCard({ product }: ProductCardProps) {
   const reduced = usePrefersReducedMotion();
   const { addToCart, toggleWishlist, isInWishlist } = useShop();
+  const { pricesVisible } = useAccess();
   const image = getProductImage(product);
-  const whatsappUrl = productEnquiryUrl(
+  const wished = isInWishlist(product.id);
+  const available = isProductOrderable(product);
+  const bundled = isBundledProduct(product);
+  const whatsappUrl = useProductEnquiryUrl(
     product.name,
     getProductShareUrl(productPath(product)),
+    !available,
   );
-  const wished = isInWishlist(product.id);
-  const available = product.stock.available && product.stock.total >= product.moq;
 
   return (
     <motion.article
@@ -45,13 +50,21 @@ export function ProductCard({ product }: ProductCardProps) {
             />
           </Link>
           <span className="label-caps absolute left-2 top-2 bg-canvas/80 px-2 py-1 text-[10px] text-ink backdrop-blur-sm">
-            MOQ {product.moq}
+            {formatMinOrderLabel(product)}
           </span>
           <a
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              trackWhatsAppEnquiry({
+                source: 'product',
+                databaseKey: product.databaseKey,
+                productId: product.productId,
+                productName: product.name,
+              })
+            }}
             className="label-caps absolute bottom-2 left-2 right-2 bg-[#25D366] py-2 text-center text-[10px] text-white opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100"
           >
             WhatsApp enquiry
@@ -86,6 +99,7 @@ export function ProductCard({ product }: ProductCardProps) {
               </svg>
             </button>
           </Tooltip>
+          {pricesVisible && (
           <Tooltip label={available ? "Add to cart" : "Out of stock"} side="bottom">
             <button
               type="button"
@@ -108,6 +122,7 @@ export function ProductCard({ product }: ProductCardProps) {
               </svg>
             </button>
           </Tooltip>
+          )}
         </div>
       </div>
 
@@ -115,11 +130,13 @@ export function ProductCard({ product }: ProductCardProps) {
         <h3 className="font-medium leading-snug text-ink transition-colors group-hover:text-brand">
           {titleCase(product.name)}
         </h3>
-        <p className="text-sm font-semibold tabular-nums text-ink">
-          {formatPrice(product.price)}
-        </p>
+        <ProductPrice item={product} visible={pricesVisible} size="sm" />
         <p className="text-xs text-ink-muted">
-          {product.databaseLabel} · {available ? `${product.stock.total} available` : 'Out of stock'}
+          {available
+            ? bundled
+              ? `${getMaxOrderUnits(product)} bundles available`
+              : `${product.stock.total} available`
+            : 'Out of stock'}
         </p>
       </Link>
     </motion.article>

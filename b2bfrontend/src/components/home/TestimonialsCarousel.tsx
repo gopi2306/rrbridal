@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { testimonials } from '@/data/testimonials'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { FadeIn } from '@/components/ui/FadeIn'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 
 export function TestimonialsCarousel() {
   const [index, setIndex] = useState(0)
   const reduced = usePrefersReducedMotion()
+  const { testimonials } = useSiteContent()
   const current = testimonials[index]
+  if (!current) return null
 
   const next = () => setIndex((i) => (i + 1) % testimonials.length)
   const prev = () => setIndex((i) => (i - 1 + testimonials.length) % testimonials.length)

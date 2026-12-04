@@ -9,10 +9,13 @@ import {
 import type { Product } from "@/types";
 import { formatPrice, getPremiumLineProducts } from "@/lib/data";
 import { getBridalBanner, getProductImage } from "@/lib/images";
-import { getProductShareUrl, productEnquiryUrl } from "@/lib/whatsapp";
+import { getProductShareUrl, useProductEnquiryUrl, trackWhatsAppEnquiry } from "@/lib/whatsapp";
 import { useCatalog } from "@/context/CatalogContext";
+import { useSiteContent } from "@/context/SiteContentContext";
 import { productPath } from "@/lib/api";
+import { mediaSrc } from "@/lib/media";
 import { titleCase } from "@/lib/format";
+import { formatMinOrderLabel, isBundledProduct, isProductOrderable } from "@/lib/quantity";
 import { SafeImage } from "@/components/ui/SafeImage";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import {
@@ -21,22 +24,6 @@ import {
 } from "@/hooks/useParallaxPx";
 
 const ENTRANCE_EASE = [0.16, 1, 0.3, 1] as const;
-
-const MARQUEE_ITEMS = [
-  "Heavy zardozi",
-  "Designer bridal",
-  "Silk & crepe blends",
-  "MOQ from 3 pcs",
-  "Peak-season margins",
-  "Hand-finished detail",
-] as const;
-
-const CRAFT_CHIPS = [
-  "Heavy handwork",
-  "Bridal-ready",
-  "High-ticket retail",
-  "Factory-direct",
-] as const;
 
 const headerContainer: Variants = {
   hidden: {},
@@ -86,8 +73,8 @@ function ArrowIcon({ className = "" }: { className?: string }) {
   );
 }
 
-function CraftMarquee({ reduced }: { reduced: boolean }) {
-  const items = [...MARQUEE_ITEMS, ...MARQUEE_ITEMS];
+function CraftMarquee({ reduced, items }: { reduced: boolean; items: string[] }) {
+  const loop = [...items, ...items];
 
   return (
     <motion.div
@@ -101,7 +88,7 @@ function CraftMarquee({ reduced }: { reduced: boolean }) {
       <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-16 bg-linear-to-r from-obsidian to-transparent md:w-24" />
       <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-16 bg-linear-to-l from-obsidian to-transparent md:w-24" />
       <div className={`flex w-max gap-10 ${reduced ? "" : "marquee-track"}`}>
-        {items.map((item, i) => (
+        {loop.map((item, i) => (
           <span
             key={`${item}-${i}`}
             className="label-caps flex shrink-0 items-center gap-10 text-[10px] text-gold/55"
@@ -214,10 +201,19 @@ function CinemaPortal({
   banner,
   scrollYProgress,
   reduced,
+  copy,
 }: {
   banner: { src: string; fallback: string };
   scrollYProgress: MotionValue<number>;
   reduced: boolean;
+  copy: {
+    portalEyebrow: string;
+    portalTitle: string;
+    portalSubtitle: string;
+    portalCta: string;
+    craftChips: string[];
+    ctaHref: string;
+  };
 }) {
   return (
     <motion.article
@@ -230,24 +226,22 @@ function CinemaPortal({
       <div className="grid lg:min-h-[min(78vh,680px)] lg:grid-cols-[minmax(0,42%)_minmax(0,58%)]">
         <div className="relative z-10 flex flex-col justify-center gap-8 bg-obsidian px-8 py-12 sm:px-10 sm:py-14 md:px-12 lg:gap-10 lg:px-14 lg:py-20">
           <span className="label-caps inline-flex w-fit rounded-full border border-gold/30 bg-gold/10 px-3.5 py-1.5 text-[10px] text-gold backdrop-blur-sm">
-            The atelier edit
+            {copy.portalEyebrow}
           </span>
 
           <span className="h-px w-16 bg-gold/40" aria-hidden />
 
           <div className="space-y-5 md:space-y-6">
             <h3 className="font-accent text-[clamp(2rem,5vw,3.5rem)] font-medium italic leading-[1.05] tracking-tight text-inverse">
-              Occasion wear, built for boutique margins
+              {copy.portalTitle}
             </h3>
             <p className="max-w-md text-base leading-relaxed text-inverse-muted md:text-lg">
-              Hand-embroidered suits, designer bridal sets, and premium party
-              pieces your buyers reserve for weddings and festivals — graded for
-              high-ticket retail, MOQ from 3 pieces.
+              {copy.portalSubtitle}
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {CRAFT_CHIPS.map((chip) => (
+            {copy.craftChips.map((chip) => (
               <span
                 key={chip}
                 className="label-caps rounded-full border border-inverse/15 bg-inverse/5 px-3 py-1.5 text-[10px] text-inverse-muted"
@@ -258,7 +252,7 @@ function CinemaPortal({
           </div>
 
           <span className="label-caps inline-flex items-center gap-3 text-gold transition-[gap] duration-300 group-hover:gap-4">
-            Enter the collection
+            {copy.portalCta}
             <span aria-hidden>→</span>
           </span>
         </div>
@@ -266,7 +260,7 @@ function CinemaPortal({
         <ParallaxPhoto
           src={banner.src}
           fallback={banner.fallback}
-          alt="Premium and bridal wholesale collection"
+          alt={copy.portalTitle}
           scrollYProgress={scrollYProgress}
           depth={1.5}
           reduced={reduced}
@@ -278,9 +272,9 @@ function CinemaPortal({
       </div>
 
       <Link
-        to="/premium"
+        to={copy.ctaHref}
         className="absolute inset-0 z-20 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold"
-        aria-label="Browse premium collection"
+        aria-label={copy.portalCta}
       />
     </motion.article>
   );
@@ -296,9 +290,10 @@ function SignaturePiece({
   reduced: boolean;
 }) {
   const image = getProductImage(product);
-  const whatsappUrl = productEnquiryUrl(
+  const whatsappUrl = useProductEnquiryUrl(
     product.name,
     getProductShareUrl(productPath(product)),
+    !isProductOrderable(product),
   );
 
   return (
@@ -331,8 +326,8 @@ function SignaturePiece({
           </p>
           <p className="mt-3 max-w-sm text-sm leading-relaxed text-inverse-muted md:text-base">
             Wholesale pricing for occasion-ready stock — minimum order{" "}
-            {product.moq} pieces, handwork-rich finish, ready for peak-season
-            windows.
+            {isBundledProduct(product) ? "1 bundle" : "1 piece"}, handwork-rich finish, ready for
+            peak-season windows.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -347,6 +342,14 @@ function SignaturePiece({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                trackWhatsAppEnquiry({
+                  source: 'product',
+                  databaseKey: product.databaseKey,
+                  productId: product.productId,
+                  productName: product.name,
+                })
+              }
               className="label-caps text-inverse-faint transition-colors hover:text-gold"
             >
               WhatsApp enquiry
@@ -389,7 +392,7 @@ function BentoCard({
       />
 
       <span className="label-caps absolute left-3 top-3 z-10 rounded-full border border-inverse/20 bg-obsidian/70 px-2.5 py-1 text-[10px] text-inverse backdrop-blur-sm">
-        MOQ {product.moq}
+        {formatMinOrderLabel(product)}
       </span>
 
       <div className="absolute inset-x-0 bottom-[-1px] z-10 bg-linear-to-t from-obsidian from-0% via-obsidian/85 via-45% to-transparent px-4 pb-3.5 pt-14">
@@ -434,10 +437,12 @@ const BENTO_LAYOUT = [
 
 export function PremiumLine() {
   const { products: catalogProducts } = useCatalog();
+  const { premium } = useSiteContent();
   const reduced = usePrefersReducedMotion();
   const sectionRef = useRef<HTMLElement>(null);
   const products = getPremiumLineProducts(6, catalogProducts);
   const banner = getBridalBanner();
+  const bannerSrc = mediaSrc(premium.imageUrl || banner.src);
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
@@ -494,11 +499,11 @@ export function PremiumLine() {
           viewport={{ once: true, margin: "-60px" }}
         >
           <motion.div variants={reduced ? undefined : fadeUp}>
-            <p className="label-caps text-gold">Premium wholesale</p>
+            <p className="label-caps text-gold">{premium.eyebrow}</p>
             <h2 className="mt-4 text-[clamp(1.875rem,4.5vw,4rem)] leading-[1.06] tracking-tight">
-              <span className="font-display">The </span>
+              <span className="font-display">{premium.titleLead} </span>
               <span className="font-accent italic text-inverse/90">
-                Premium collection
+                {premium.titleAccent}
               </span>
             </h2>
           </motion.div>
@@ -508,14 +513,13 @@ export function PremiumLine() {
             className="flex flex-col gap-6 border-t border-gold/15 pt-8 lg:border-t-0 lg:border-l lg:border-gold/15 lg:pl-12 lg:pt-0"
           >
             <p className="font-accent text-xl leading-relaxed text-inverse-muted italic md:text-2xl md:leading-normal">
-              Where craft meets margin — curated occasion pieces for retailers
-              who sell on finish, fit, and festival demand.
+              {premium.subtitle}
             </p>
             <Link
-              to="/premium"
+              to={premium.ctaHref}
               className="label-caps group inline-flex w-fit items-center gap-3 border-b border-gold/45 pb-1 text-gold transition-[gap,color] duration-300 hover:gap-4 hover:text-inverse"
             >
-              View full catalogue
+              {premium.ctaLabel}
               <span className="transition-transform group-hover:translate-x-1">
                 →
               </span>
@@ -523,12 +527,13 @@ export function PremiumLine() {
           </motion.div>
         </motion.header>
 
-        <CraftMarquee reduced={reduced} />
+        <CraftMarquee reduced={reduced} items={premium.marqueeItems} />
 
         <CinemaPortal
-          banner={banner}
+          banner={{ src: bannerSrc, fallback: banner.fallback }}
           scrollYProgress={scrollYProgress}
           reduced={reduced}
+          copy={premium}
         />
 
         <div className="mt-14 flex items-center gap-4 md:mt-20">
@@ -580,15 +585,13 @@ export function PremiumLine() {
           transition={{ duration: 0.65, ease: ENTRANCE_EASE }}
         >
           <p className="max-w-lg text-center text-sm leading-relaxed text-inverse-muted md:text-left md:text-base">
-            Stock the pieces your buyers ask for by name — heavy handwork, bridal
-            sets, and premium partywear with consistent grading from Surat &amp;
-            Hyderabad.
+            {premium.footerBlurb}
           </p>
           <Link
-            to="/premium"
+            to={premium.ctaHref}
             className="label-caps inline-flex items-center gap-3 rounded-full border border-gold/30 bg-gold/10 px-6 py-3 text-gold transition-[gap,background-color,border-color] duration-300 hover:gap-4 hover:border-gold/50 hover:bg-gold/15"
           >
-            Explore premium line
+            {premium.footerCta}
             <span aria-hidden>→</span>
           </Link>
         </motion.footer>

@@ -11,6 +11,28 @@ obj/
 .env
 .env.*
 !.env.example
+!.env.production
+
+# Combined B2B deploy: copy frontend dist contents here on the server
+b2b-backend/public/
+
+# Admin-uploaded storefront images
+b2b-backend/uploads/site/*
+!b2b-backend/uploads/site/.gitkeep
+
+# Generated customer documents
+b2b-backend/uploads/invoices/
+b2b-backend/uploads/quotations/
+b2b-backend/uploads/receipts/
+
+# Local archives, old snapshots, and database dumps — do not commit
+*.zip
+*.bson
+*.metadata.json
+b2b-backend/b2bnew2809/
+bilalTextile_Dev/
+rr_Production/
+trubill_invoice_*.pdf
 
 # IDE
 .vs/

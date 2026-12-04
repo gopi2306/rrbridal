@@ -5,6 +5,7 @@ export type SortOption = 'featured' | 'price-asc' | 'price-desc' | 'popular' | '
 export type HighlightFilter = NonNullable<Product['featured']>
 
 export interface ProductFiltersState {
+  search: string
   priceMin: number
   priceMax: number
   moq: number[]
@@ -34,7 +35,7 @@ const HIGHLIGHT_LABELS: Record<HighlightFilter, string> = {
 }
 
 export function buildFilterMeta(products: Product[], categoryChildren?: { label: string; href: string }[]): FilterMeta {
-  const prices = products.map((p) => p.price)
+  const prices = products.map((p) => p.price).filter((price): price is number => price != null)
   const subcategoryOptions =
     categoryChildren?.map((child) => ({
       value: child.href.split('/').pop() ?? '',
@@ -60,6 +61,7 @@ export function buildFilterMeta(products: Product[], categoryChildren?: { label:
 
 export function createDefaultFilters(meta: FilterMeta): ProductFiltersState {
   return {
+    search: '',
     priceMin: meta.priceMin,
     priceMax: meta.priceMax,
     moq: [],
@@ -74,8 +76,9 @@ export function createDefaultFilters(meta: FilterMeta): ProductFiltersState {
 
 export function countActiveFilters(state: ProductFiltersState, defaults: ProductFiltersState): number {
   let count = 0
+  if (state.search.trim()) count++
   if (state.priceMin > defaults.priceMin || state.priceMax < defaults.priceMax) count++
-  if (state.moq.length) count++
+  // if (state.moq.length) count++
   if (state.fabrics.length) count++
   if (state.bottoms.length) count++
   if (state.dupattas.length) count++
@@ -88,9 +91,9 @@ function sortProducts(list: Product[], sort: SortOption): Product[] {
   const copy = [...list]
   switch (sort) {
     case 'price-asc':
-      return copy.sort((a, b) => a.price - b.price)
+      return copy.sort((a, b) => (a.price ?? 0) - (b.price ?? 0))
     case 'price-desc':
-      return copy.sort((a, b) => b.price - a.price)
+      return copy.sort((a, b) => (b.price ?? 0) - (a.price ?? 0))
     case 'popular':
       return copy.sort((a, b) => b.views - a.views)
     case 'newest':
@@ -107,9 +110,22 @@ function sortProducts(list: Product[], sort: SortOption): Product[] {
 }
 
 export function applyProductFilters(products: Product[], state: ProductFiltersState): Product[] {
+  const needle = state.search.trim().toLowerCase()
   const filtered = products.filter((product) => {
-    if (product.price < state.priceMin || product.price > state.priceMax) return false
-    if (state.moq.length && !state.moq.includes(product.moq)) return false
+    if (needle) {
+      const haystack = [
+        product.name,
+        product.sku,
+        product.category?.name,
+        typeof product.subCategory === 'string' ? product.subCategory : product.subCategory?.name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (!haystack.includes(needle)) return false
+    }
+    if (product.price != null && (product.price < state.priceMin || product.price > state.priceMax)) return false
+    // if (state.moq.length && !state.moq.includes(product.moq)) return false
     if (state.fabrics.length && !state.fabrics.includes(product.specifications.fabric)) return false
     if (state.bottoms.length && !state.bottoms.includes(product.specifications.bottom)) return false
     if (state.dupattas.length && !state.dupattas.includes(product.specifications.dupatta)) return false

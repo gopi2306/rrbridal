@@ -1,8 +1,10 @@
-import { testimonials as items } from '@/data/testimonials'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { FadeIn, Stagger, StaggerItem } from '@/components/ui/FadeIn'
 
 export function Testimonials() {
+  const { testimonials: items } = useSiteContent()
+  if (items.length === 0) return null
   return (
     <section className="mx-auto max-w-7xl px-4 py-24">
       <SectionHeading

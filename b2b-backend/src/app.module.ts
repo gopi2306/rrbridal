@@ -1,20 +1,75 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ServeStaticModule } from '@nestjs/serve-static';
+import { AccessService } from './access/access.service';
+import { AdminCatalogueService } from './access/admin-catalogue.service';
+import { AdminPortalController } from './access/admin-portal.controller';
+import { AdminSessionGuard } from './access/admin-session.guard';
+import { StorefrontAccessController } from './access/storefront-access.controller';
+import { StorefrontAccessGuard } from './access/storefront-access.guard';
+import {
+  AdminContentController,
+  ContentMediaController,
+  StorefrontContentController,
+} from './content/content.controller';
+import { ContentService } from './content/content.service';
 import { BusinessController } from './business/business.controller';
 import { BusinessService } from './business/business.service';
+import { AppDatabaseService } from './database/app-database.service';
 import { ConnectionRegistryService } from './database/connection-registry.service';
+import { MailService } from './mail/mail.service';
+import { QuotationService } from './quotation/quotation.service';
 import { ADMIN_API_KEY, AdminApiKeyGuard } from './security/admin-api-key.guard';
 import { StorefrontController } from './storefront/storefront.controller';
 import { StorefrontService } from './storefront/storefront.service';
+import { TaxInvoiceService } from './invoice/tax-invoice.service';
+import { PaymentReceiptService } from './invoice/payment-receipt.service';
+import { OrderService } from './order/order.service';
+import { OrderController } from './order/order.controller';
+
+const publicPath = join(process.cwd(), 'public');
+const serveFrontend = existsSync(join(publicPath, 'index.html'));
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true })],
-  controllers: [StorefrontController, BusinessController],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ...(serveFrontend
+      ? [
+          ServeStaticModule.forRoot({
+            rootPath: publicPath,
+            exclude: ['/api{/*path}'],
+          }),
+        ]
+      : []),
+  ],
+  controllers: [
+    StorefrontAccessController,
+    StorefrontContentController,
+    StorefrontController,
+    AdminPortalController,
+    AdminContentController,
+    ContentMediaController,
+    BusinessController,
+    OrderController,
+  ],
   providers: [
     ConnectionRegistryService,
+    AppDatabaseService,
+    MailService,
+    AccessService,
+    ContentService,
+    AdminCatalogueService,
     BusinessService,
+    QuotationService,
     StorefrontService,
+    TaxInvoiceService,
+    PaymentReceiptService,
+    OrderService,
     AdminApiKeyGuard,
+    AdminSessionGuard,
+    StorefrontAccessGuard,
     {
       provide: ADMIN_API_KEY,
       useFactory: () => {

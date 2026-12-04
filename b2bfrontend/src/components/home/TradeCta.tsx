@@ -1,8 +1,12 @@
-import site from '@/data/site'
-import { generalEnquiryUrl } from '@/lib/whatsapp'
+import { useSiteContent } from '@/context/SiteContentContext'
+import { telHref, useSiteContact } from '@/lib/site-contact'
+import { useGeneralEnquiryUrl } from '@/lib/whatsapp'
 import { FadeIn } from '@/components/ui/FadeIn'
 
 export function TradeCta() {
+  const { phone } = useSiteContact()
+  const { branding } = useSiteContent()
+  const whatsappUrl = useGeneralEnquiryUrl()
   return (
     <section className="relative overflow-hidden bg-obsidian py-24 md:py-32">
       <div
@@ -26,19 +30,19 @@ export function TradeCta() {
             <div className="mt-10 space-y-6">
               <div className="border-b border-outline/50 pb-3">
                 <p className="label-caps text-ink-faint">Location</p>
-                <p className="mt-2 text-sm text-ink-muted">{site.locationNote}</p>
+                <p className="mt-2 text-sm text-ink-muted">{branding.locationNote}</p>
               </div>
               <div className="border-b border-outline/50 pb-3">
                 <p className="label-caps text-ink-faint">Phone</p>
                 <a
-                  href={`tel:${site.phone.replace(/\s/g, '')}`}
+                  href={telHref(phone)}
                   className="mt-2 block text-ink transition-colors hover:text-brand"
                 >
-                  {site.phone}
+                  {phone}
                 </a>
               </div>
               <a
-                href={generalEnquiryUrl()}
+                href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="label-caps flex w-full items-center justify-center bg-brand py-5 text-white transition-colors hover:bg-brand-dark"

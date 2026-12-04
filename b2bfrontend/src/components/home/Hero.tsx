@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AnimatePresence,
@@ -6,8 +6,9 @@ import {
   useScroll,
   useTransform,
 } from "framer-motion";
-import site from "@/data/site";
-import { getHeroSlides } from "@/lib/images";
+import { useSiteContent } from "@/context/SiteContentContext";
+import { getHeroSlides, HERO_FALLBACKS } from "@/lib/images";
+import { mediaSrc } from "@/lib/media";
 import { SafeImage } from "@/components/ui/SafeImage";
 import { HeroSlideIndicators } from "@/components/home/HeroSlideIndicators";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
@@ -15,17 +16,11 @@ import {
   parallaxTransformTemplate,
   useParallaxPx,
 } from "@/hooks/useParallaxPx";
-import { generalEnquiryUrl } from "@/lib/whatsapp";
+import { useGeneralEnquiryUrl } from "@/lib/whatsapp";
 
 const INTERVAL_MS = 2800;
 const FADE_MS = 750;
 const FADE_EASE = [0.22, 1, 0.36, 1] as const;
-
-const TRUST_CHIPS = [
-  "4-piece MOQ",
-  "Surat & Hyderabad",
-  "Factory-direct pricing",
-] as const;
 
 interface HeroBackgroundImageProps {
   src: string;
@@ -55,11 +50,29 @@ function HeroBackgroundImage({
 
 export function Hero() {
   const reduced = usePrefersReducedMotion();
+  const whatsappUrl = useGeneralEnquiryUrl();
+  const { hero } = useSiteContent();
   const sectionRef = useRef<HTMLElement>(null);
-  const slides = getHeroSlides();
+  const slides = useMemo(() => {
+    const source = hero.slides.length ? hero.slides : getHeroSlides();
+    return source.map((slide, index) => ({
+      src: mediaSrc(slide.src),
+      fallback: HERO_FALLBACKS[index % HERO_FALLBACKS.length],
+      alt: slide.alt || slide.headlineAccent,
+      label: slide.headlineAccent,
+      headlineLead: slide.headlineLead,
+      headlineAccent: slide.headlineAccent,
+      subtitle: slide.subtitle,
+      href: slide.href,
+    }));
+  }, [hero.slides]);
   const [index, setIndex] = useState(0);
   const [prevIndex, setPrevIndex] = useState(0);
   const [autoplayEpoch, setAutoplayEpoch] = useState(0);
+
+  useEffect(() => {
+    if (index >= slides.length) setIndex(0);
+  }, [index, slides.length]);
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
@@ -106,7 +119,8 @@ export function Hero() {
     return () => window.clearInterval(id);
   }, [reduced, slides.length, autoplayEpoch]);
 
-  const slide = slides[index];
+  const slide = slides[index] ?? slides[0];
+  if (!slide) return null;
 
   return (
     <section
@@ -190,7 +204,7 @@ export function Hero() {
         <div className="mx-auto flex w-full max-w-container-max flex-1 items-center px-margin-mobile md:pt-12 md:px-margin-desktop">
           <div className="max-w-2xl text-left lg:max-w-3xl">
             <div className="mb-5 flex flex-wrap gap-2 sm:mb-6">
-              {TRUST_CHIPS.map((chip) => (
+              {hero.trustChips.map((chip) => (
                 <span
                   key={chip}
                   className="label-caps rounded-full border border-inverse/15 bg-inverse/10 px-3 py-1.5 text-[10px] text-inverse/90 backdrop-blur-md"
@@ -211,7 +225,7 @@ export function Hero() {
                 <div className="flex items-center gap-3">
                   <span className="h-px w-10 bg-brand" aria-hidden />
                   <p className="label-caps text-inverse-muted">
-                    {site.hero.eyebrow}
+                    {hero.eyebrow}
                   </p>
                 </div>
 
@@ -235,16 +249,16 @@ export function Hero() {
                 to={slide.href}
                 className="label-caps inline-flex items-center gap-2 rounded-full bg-brand px-7 py-3.5 text-xs text-white shadow-[0_8px_32px_-6px_rgba(233,30,140,0.65)] transition-all hover:bg-brand-dark hover:shadow-[0_12px_40px_-6px_rgba(233,30,140,0.75)] sm:text-sm"
               >
-                {site.hero.primaryCta}
+                {hero.primaryCta}
                 <span aria-hidden>→</span>
               </Link>
               <a
-                href={generalEnquiryUrl()}
+                href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="label-caps inline-flex items-center gap-2 rounded-full border border-inverse/15 bg-inverse/10 px-6 py-3.5 text-xs text-inverse/90 backdrop-blur-md transition-colors hover:border-inverse/25 hover:bg-inverse/15 sm:text-sm"
               >
-                {site.hero.secondaryCta}
+                {hero.secondaryCta}
               </a>
             </div>
           </div>

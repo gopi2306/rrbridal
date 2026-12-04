@@ -118,3 +118,24 @@ export class StorefrontEnquiryDto {
   @IsString()
   note?: string;
 }
+
+export class StorefrontWhatsAppEnquiryDto {
+  @IsEnum(['product', 'cart', 'general'])
+  source!: 'product' | 'cart' | 'general';
+
+  @IsOptional()
+  @IsString()
+  databaseKey?: string;
+
+  @IsOptional()
+  @IsString()
+  productId?: string;
+
+  @IsOptional()
+  @IsString()
+  productName?: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+}

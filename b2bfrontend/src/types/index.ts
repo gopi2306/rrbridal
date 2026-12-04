@@ -44,9 +44,15 @@ export interface StorefrontOffer {
   sku: string
   slug: string
   name: string
-  price: number
+  price: number | null
   mrp: number | null
   moq: number
+  /** Pieces in one sellable bundle. 1 = piece-based ordering. */
+  bundlePieces: number
+  /** Minimum order in bundles (or pieces when bundlePieces is 1). */
+  minBundles: number
+  /** Available order units in bundles (or pieces when bundlePieces is 1). */
+  availableBundles: number
   category: { key: string; name: string }
   subCategory: { key?: string; name: string } | string | null
   images: string[]
@@ -85,7 +91,7 @@ export interface RetailerProfile {
 }
 
 export interface Testimonial {
-  id: number;
+  id: number | string;
   name: string;
   text: string;
   role?: string;
@@ -96,4 +102,75 @@ export interface AboutContent {
   mission: string;
   highlights: { title: string; desc: string }[];
   values: { title: string; desc: string }[];
+}
+
+export interface SiteHeroSlide {
+  id: string
+  src: string
+  alt: string
+  headlineLead: string
+  headlineAccent: string
+  subtitle: string
+  href: string
+}
+
+export interface HomepageCollectionTile {
+  id: string
+  categoryKey: string
+  title: string
+  description: string
+  imageUrl: string
+}
+
+export interface SiteContent {
+  branding: {
+    name: string
+    slogan: string
+    tagline: string
+    address: string
+    locationNote: string
+    copyright: string
+    logoUrl: string
+  }
+  hero: {
+    eyebrow: string
+    primaryCta: string
+    secondaryCta: string
+    trustChips: string[]
+    slides: SiteHeroSlide[]
+  }
+  campaign: {
+    eyebrow: string
+    title: string
+    subtitle: string
+    ctaLabel: string
+    ctaHref: string
+    imageUrl: string
+  }
+  premium: {
+    eyebrow: string
+    titleLead: string
+    titleAccent: string
+    subtitle: string
+    ctaLabel: string
+    ctaHref: string
+    imageUrl: string
+    portalEyebrow: string
+    portalTitle: string
+    portalSubtitle: string
+    portalCta: string
+    marqueeItems: string[]
+    craftChips: string[]
+    footerBlurb: string
+    footerCta: string
+  }
+  about: {
+    intro: string
+    mission: string
+    imageUrl: string
+    highlights: { title: string; desc: string }[]
+    values: { title: string; desc: string }[]
+  }
+  testimonials: Testimonial[]
+  collections: HomepageCollectionTile[]
 }

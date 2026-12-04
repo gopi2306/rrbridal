@@ -1,11 +1,15 @@
-import site from '@/data/site'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { PageHero } from '@/components/layout/PageHero'
 import { FadeIn } from '@/components/ui/FadeIn'
 import { Button } from '@/components/ui/Button'
-import { generalEnquiryUrl } from '@/lib/whatsapp'
+import { telHref, useSiteContact } from '@/lib/site-contact'
+import { useGeneralEnquiryUrl } from '@/lib/whatsapp'
 
 export function ContactPage() {
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.address)}`
+  const { phone } = useSiteContact()
+  const { branding } = useSiteContent()
+  const whatsappUrl = useGeneralEnquiryUrl()
+  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(branding.address)}`
 
   return (
     <>
@@ -20,7 +24,7 @@ export function ContactPage() {
           <FadeIn>
             <div className="h-full rounded-3xl border border-ink/8 bg-surface p-6 shadow-soft sm:p-8">
               <h2 className="font-display text-2xl font-semibold text-ink">Visit Us</h2>
-              <p className="mt-4 leading-relaxed text-ink-muted">{site.address}</p>
+              <p className="mt-4 leading-relaxed text-ink-muted">{branding.address}</p>
               <a
                 href={mapsUrl}
                 target="_blank"
@@ -36,10 +40,10 @@ export function ContactPage() {
             <div className="h-full rounded-3xl border border-ink/8 bg-surface p-6 shadow-soft sm:p-8">
               <h2 className="font-display text-2xl font-semibold text-ink">Call</h2>
               <a
-                href={`tel:${site.phone.replace(/\s/g, '')}`}
+                href={telHref(phone)}
                 className="mt-4 block text-xl font-semibold text-ink hover:text-brand"
               >
-                {site.phone}
+                {phone}
               </a>
               <p className="mt-3 text-sm text-ink-muted">Available for wholesale enquiries</p>
             </div>
@@ -51,7 +55,7 @@ export function ContactPage() {
               <p className="mt-4 text-inverse-muted">
                 Fastest way to enquire about products, MOQ, and bulk pricing.
               </p>
-              <Button href={generalEnquiryUrl()} variant="whatsapp" external className="mt-6">
+              <Button href={whatsappUrl} variant="whatsapp" external className="mt-6">
                 Chat on WhatsApp
               </Button>
             </div>

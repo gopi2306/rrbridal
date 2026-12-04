@@ -1,9 +1,10 @@
-import { about as content } from '@/data/about'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { PageHero } from '@/components/layout/PageHero'
 import { FadeIn, Stagger, StaggerItem } from '@/components/ui/FadeIn'
-import { getHeroImage } from '@/lib/images'
+import { mediaSrc } from '@/lib/media'
 
 export function AboutPage() {
+  const { branding, about: content } = useSiteContent()
   return (
     <>
       <PageHero
@@ -21,7 +22,7 @@ export function AboutPage() {
           </FadeIn>
           <FadeIn delay={0.1}>
             <div className="overflow-hidden rounded-[2rem] shadow-elevated">
-              <img src={getHeroImage()} alt="Bilal Textiles collection" className="aspect-[4/5] w-full object-cover" />
+              <img src={mediaSrc(content.imageUrl)} alt={`${branding.name} collection`} className="aspect-[4/5] w-full object-cover" />
             </div>
           </FadeIn>
         </div>
@@ -39,7 +40,7 @@ export function AboutPage() {
 
         <div className="mt-24">
           <FadeIn>
-            <h2 className="text-center font-display text-3xl font-semibold text-ink sm:text-4xl">Why Bilal Textiles</h2>
+            <h2 className="text-center font-display text-3xl font-semibold text-ink sm:text-4xl">Why {branding.name}</h2>
           </FadeIn>
           <Stagger className="mt-12 grid gap-6 md:grid-cols-2">
             {content.values.map((value) => (

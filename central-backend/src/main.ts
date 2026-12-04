@@ -1,15 +1,25 @@
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { NestExpressApplication } from '@nestjs/platform-express';
+import { ExpressAdapter, NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import express from 'express';
 import { existsSync } from 'fs';
 import { extname, join } from 'path';
 import { AppModule } from './modules/app/app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Registered before Nest so large JSON (sync payloads and CatalogX images)
+  // is not rejected by Express's default 100kb limit.
+  const server = express();
+  server.use(express.json({ limit: '25mb' }));
+  server.use(express.urlencoded({ limit: '25mb', extended: true }));
 
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    new ExpressAdapter(server),
+    { bodyParser: false },
+  );
   // Honor X-Forwarded-* from AWS ALB / reverse proxy (public host for till CENTRAL_API_BASE).
   app.set('trust proxy', 1);
 
