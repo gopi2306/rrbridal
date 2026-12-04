@@ -16,6 +16,7 @@ import {
 } from "@/lib/data";
 import { getProductImage } from "@/lib/images";
 import { titleCase } from "@/lib/format";
+import { formatMinOrderLabel } from "@/lib/quantity";
 import { OptimizedImage } from "@/components/ui/SafeImage";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import {
@@ -327,7 +328,7 @@ function FeaturedPortraitCard({
             {formatPrice(product.price)}
           </p>
           <p className="mt-1 text-xs text-inverse-muted">
-            MOQ {product.moq} pieces
+            {formatMinOrderLabel(product)}
           </p>
           <span className="label-caps mt-4 inline-flex items-center gap-2 text-brand transition-[gap] duration-300 group-hover:gap-3">
             View style
@@ -376,7 +377,7 @@ function GridCard({
       <GridCardImage product={product} />
 
       <span className="label-caps absolute left-3 top-3 z-10 rounded-full border border-inverse/20 bg-obsidian/70 px-2.5 py-1 text-[10px] text-inverse backdrop-blur-sm">
-        MOQ {product.moq}
+        {formatMinOrderLabel(product)}
       </span>
 
       <div className="absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-obsidian from-0% via-obsidian/85 via-45% to-transparent px-4 pb-3.5 pt-14">
@@ -428,7 +429,7 @@ export function TrendingSplit() {
   const featuredPair = products.slice(0, 2);
   const gridProducts = products.slice(2, 2 + GRID_COUNT);
 
-  if (loading) return <div className="bg-obsidian py-20 text-center text-inverse-muted">Loading live wholesale picks…</div>;
+  if (loading) return <div className="bg-obsidian py-20 text-center text-inverse-muted">Loading wholesale picks…</div>;
   if (error) return <div className="bg-obsidian py-20 text-center text-red-300">Live catalogue unavailable: {error}</div>;
   if (products.length === 0) return null;
 

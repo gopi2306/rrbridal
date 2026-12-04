@@ -16,40 +16,54 @@ import {
   type ProductFiltersState,
   type SortOption,
 } from '@/lib/filters'
-import type { Breadcrumb } from '@/types'
+import type { Breadcrumb, NavChild } from '@/types'
+
+const EMPTY_CHILDREN: NavChild[] = []
 
 export function CategoryPage() {
   const { categoryId, '*': subPath } = useParams()
-  const { products: catalogProducts, categories: liveCategories, loading, error, retry } = useCatalog()
-  const staticCategory = categoryId ? getCategoryById(categoryId) : undefined
-  const liveCategory = liveCategories.find((item) => item.key === categoryId)
-  const productCategory = catalogProducts.find((item) => item.category.key === categoryId)?.category
-  const discoveredCategory = liveCategory ?? (productCategory ? {
-    key: productCategory.key,
-    name: productCategory.name,
-    productCount: catalogProducts.filter((item) => item.category.key === productCategory.key).length,
-  } : undefined)
-  const category = staticCategory ?? (discoveredCategory ? {
-    id: discoveredCategory.key,
-    title: discoveredCategory.name,
-    href: `/${discoveredCategory.key}`,
-    image: '/images/banners/banner-01.webp',
-    description: `${discoveredCategory.productCount} live wholesale styles`,
-    children: [],
-  } : undefined)
+  const { products: catalogProducts, categories: storeCategories, loading, error, retry } = useCatalog()
   const sub = subPath?.replace(/^\//, '') || undefined
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
 
+  const category = useMemo(() => {
+    if (!categoryId) return undefined
+    const staticCategory = getCategoryById(categoryId)
+    if (staticCategory) return staticCategory
+
+    const liveCategory = storeCategories.find((item) => item.key === categoryId)
+    const productCategory = catalogProducts.find((item) => item.category.key === categoryId)?.category
+    const discovered = liveCategory ?? (productCategory
+      ? {
+          key: productCategory.key,
+          name: productCategory.name,
+          productCount: catalogProducts.filter((item) => item.category.key === productCategory.key).length,
+        }
+      : undefined)
+    if (!discovered) return undefined
+
+    return {
+      id: discovered.key,
+      title: discovered.name,
+      href: `/${discovered.key}`,
+      image: '/images/banners/banner-01.webp',
+      description: `${discovered.productCount} wholesale styles`,
+      children: EMPTY_CHILDREN,
+    }
+  }, [categoryId, catalogProducts, storeCategories])
+
+  const liveCategory = storeCategories.some((item) => item.key === categoryId)
+
   const products = useMemo(
     () => catalogProducts.filter((product) => {
-      if (product.category.key !== categoryId) return false
+      if (liveCategory && product.category.key !== categoryId) return false
       if (!sub) return true
       const subKey = typeof product.subCategory === 'string'
         ? product.subCategory
         : product.subCategory?.key
       return subKey === sub
     }),
-    [catalogProducts, categoryId, sub],
+    [catalogProducts, categoryId, sub, liveCategory],
   )
 
   const meta = useMemo(
@@ -61,8 +75,8 @@ export function CategoryPage() {
   const [filters, setFilters] = useState<ProductFiltersState>(() => createDefaultFilters(meta))
 
   useEffect(() => {
-    setFilters(createDefaultFilters(meta))
-  }, [category?.id, sub, meta])
+    setFilters(defaults)
+  }, [categoryId, sub, defaults.priceMin, defaults.priceMax])
 
   const filteredProducts = useMemo(() => applyProductFilters(products, filters), [products, filters])
   const activeCount = countActiveFilters(filters, defaults)
@@ -71,8 +85,8 @@ export function CategoryPage() {
 
   const handleSortChange = (sort: SortOption) => setFilters((prev) => ({ ...prev, sort }))
 
-  if (loading) {
-    return <div className="mx-auto max-w-7xl page-x py-24 text-center text-ink-muted">Loading live catalogue…</div>
+  if (loading && catalogProducts.length === 0) {
+    return <div className="mx-auto max-w-7xl page-x py-24 text-center text-ink-muted">Loading catalogue…</div>
   }
 
   if (error) {
@@ -128,21 +142,21 @@ export function CategoryPage() {
         }
       />
 
-      {(liveCategories.length > 0 || category.children.length > 0) && !sub && (
+      {(storeCategories.length > 0 || category.children.length > 0) && !sub && (
         <section className="border-b border-ink/5 bg-surface">
           <div className="mx-auto max-w-7xl page-x py-6">
-            {liveCategories.length > 0 && (
+            {storeCategories.length > 0 && (
               <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-ink-faint">
-                Live database categories
+                Shop by category
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-            {liveCategories.map((item) => (
+            {storeCategories.map((item) => (
               <Link
                 key={`live-${item.key}`}
                 to={`/${item.key}`}
                 className={`rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
-                  item.key === categoryId
+                  liveCategory && item.key === categoryId
                     ? 'border-brand bg-brand text-white'
                     : 'border-ink/10 text-ink-muted hover:border-brand hover:text-brand'
                 }`}
@@ -150,7 +164,7 @@ export function CategoryPage() {
                 {item.name} ({item.productCount})
               </Link>
             ))}
-            {category.children.map((child) => (
+            {storeCategories.length === 0 && category.children.map((child) => (
               <Link
                 key={child.href}
                 to={child.href}
@@ -204,6 +218,8 @@ export function CategoryPage() {
                 total={products.length}
                 filtered={filteredProducts.length}
                 activeFilters={activeCount}
+                search={filters.search}
+                onSearchChange={(search) => setFilters((prev) => ({ ...prev, search }))}
                 sort={filters.sort}
                 onSortChange={handleSortChange}
                 onOpenFilters={() => setMobileFiltersOpen(true)}
@@ -240,9 +256,9 @@ export function CategoryPage() {
           </div>
         ) : (
           <div className="rounded-3xl border border-dashed border-ink/15 bg-canvas-warm/50 px-8 py-20 text-center">
-            <p className="font-display text-2xl text-ink">No live products in this collection</p>
+            <p className="font-display text-2xl text-ink">No products in this collection yet</p>
             <p className="mt-3 text-ink-muted">
-              New products for this collection are being added. Enquire on WhatsApp for the latest stock.
+              New styles for this collection are being added. Enquire on WhatsApp for the latest stock.
             </p>
             <Link to="/contact" className="mt-6 inline-block text-sm font-semibold text-brand hover:text-brand-dark">
               Contact us →

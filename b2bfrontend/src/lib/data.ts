@@ -23,7 +23,8 @@ export function getCategoryById(id: string): Category | undefined {
   return categories.find((c) => c.id === id)
 }
 
-export function formatPrice(inr: number): string {
+export function formatPrice(inr: number | null | undefined): string {
+  if (inr == null || Number.isNaN(Number(inr))) return 'Price on request'
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
@@ -46,11 +47,11 @@ export function getPremiumLineProducts(limit = 6, source = products): Product[] 
   const primaryIds = new Set(primary.map((p) => p.id))
 
   const secondary = source
-    .filter((p) => !primaryIds.has(p.id) && p.moq <= 3 && p.price >= 2295)
-    .sort((a, b) => b.price - a.price)
+    .filter((p) => !primaryIds.has(p.id) && p.moq <= 3 && (p.price ?? 0) >= 2295)
+    .sort((a, b) => (b.price ?? 0) - (a.price ?? 0))
 
   return [...primary, ...secondary]
-    .sort((a, b) => b.price - a.price)
+    .sort((a, b) => (b.price ?? 0) - (a.price ?? 0))
     .filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i)
     .slice(0, limit)
 }

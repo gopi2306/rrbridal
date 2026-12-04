@@ -1,8 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Db, Document, ObjectId } from 'mongodb';
+import { AccessService } from '../access/access.service';
 import { DatabaseSource } from '../config/database-config';
 import { ConnectionRegistryService } from '../database/connection-registry.service';
+import { QuotationService } from '../quotation/quotation.service';
 import { StorefrontCatalogQueryDto, StorefrontEnquiryDto, StorefrontEnquiryLineDto } from './storefront.dto';
 
 const PRODUCTS = 'products';
@@ -20,9 +22,12 @@ export type StorefrontOffer = {
   sku: string;
   slug: string;
   name: string;
-  price: number;
+  price: number | null;
   mrp: number | null;
   moq: number;
+  bundlePieces: number;
+  minBundles: number;
+  availableBundles: number;
   category: { key: string; name: string };
   subCategory: { key: string; name: string } | null;
   images: string[];
@@ -38,16 +43,25 @@ export type StorefrontOffer = {
 
 @Injectable()
 export class StorefrontService {
-  constructor(private readonly registry: ConnectionRegistryService) {}
+  private readonly logger = new Logger(StorefrontService.name);
 
+  constructor(
+    private readonly registry: ConnectionRegistryService,
+    private readonly quotations: QuotationService,
+    private readonly access: AccessService,
+  ) {}
+
+  sourceLabel(databaseKey: string) {
+    return this.registry.source(databaseKey).label;
+  }
   async catalog(query: StorefrontCatalogQueryDto) {
     const response = await this.registry.query('all', (db, source) =>
       this.loadOffers(db, source, query.search),
     );
     let data = response.results.flatMap((result) => result.data);
     if (query.category) data = data.filter((offer) => offer.category.key === query.category);
-    if (query.minPrice !== undefined) data = data.filter((offer) => offer.price >= query.minPrice!);
-    if (query.maxPrice !== undefined) data = data.filter((offer) => offer.price <= query.maxPrice!);
+    if (query.minPrice !== undefined) data = data.filter((offer) => (offer.price ?? 0) >= query.minPrice!);
+    if (query.maxPrice !== undefined) data = data.filter((offer) => (offer.price ?? 0) <= query.maxPrice!);
     data.sort(this.offerSorter(query.sort));
 
     const total = data.length;
@@ -103,6 +117,17 @@ export class StorefrontService {
 
     const results: Array<{ databaseKey: string; databaseLabel: string; enquiryId: string; created: boolean }> = [];
     const errors: Array<{ databaseKey: string; databaseLabel: string; error: string }> = [];
+    const enrichedLines: Array<{
+      databaseKey: string;
+      databaseLabel?: string;
+      productId: string;
+      quantity: number;
+      name?: string;
+      sku?: string;
+      unitPrice?: number;
+      amount?: number;
+    }> = [];
+
     await Promise.all(
       [...groups.entries()].map(async ([databaseKey, lines]) => {
         let label = databaseKey;
@@ -112,6 +137,18 @@ export class StorefrontService {
           const db = await this.registry.database(databaseKey);
           const result = await this.writeEnquiry(db, source, requestId, dto, lines);
           results.push(result);
+          for (const line of result.lines) {
+            enrichedLines.push({
+              databaseKey: source.key,
+              databaseLabel: source.label,
+              productId: line.productId,
+              quantity: line.quantity,
+              name: line.name,
+              sku: line.sku,
+              unitPrice: line.unitPrice,
+              amount: line.amount,
+            });
+          }
         } catch (error) {
           errors.push({
             databaseKey,
@@ -120,13 +157,158 @@ export class StorefrontService {
               ? error.message
               : 'Unable to submit enquiry to this business',
           });
+          for (const line of lines) {
+            enrichedLines.push({
+              databaseKey,
+              productId: line.productId,
+              quantity: line.quantity,
+            });
+          }
         }
       }),
     );
     const order = new Map([...groups.keys()].map((key, index) => [key, index]));
     results.sort((a, b) => order.get(a.databaseKey)! - order.get(b.databaseKey)!);
     errors.sort((a, b) => order.get(a.databaseKey)! - order.get(b.databaseKey)!);
-    return { requestId, results, errors };
+
+    // Quotation PDF is no longer auto-emailed on enquiry submit.
+    // Customers use Request Quotation (min-amount gated) → Admin reply → Convert to Order.
+    return { requestId, results, errors, lines: enrichedLines, quotation: null };
+  }
+
+  async createQuotationRequest(dto: StorefrontEnquiryDto) {
+    const requestId = dto.requestId?.trim() || randomUUID();
+    const quoteLines: Array<{
+      name: string;
+      sku: string;
+      quantity: number;
+      unitPrice: number;
+      databaseLabel?: string;
+      databaseKey?: string;
+      productId?: string;
+    }> = [];
+
+    for (const line of dto.lines) {
+      const source = this.registry.source(line.databaseKey);
+      const db = await this.registry.database(source.key);
+      if (!ObjectId.isValid(line.productId)) {
+        throw new BadRequestException(`Invalid product id for ${line.databaseKey}`);
+      }
+      const product = await db.collection(PRODUCTS).findOne({
+        _id: new ObjectId(line.productId),
+        isActive: true,
+        isAddedInB2B: true,
+      });
+      if (!product) {
+        throw new BadRequestException(`Product unavailable for quotation (${line.productId})`);
+      }
+      const unitPrice = this.number(product.storePrice ?? product.sellingPrice ?? product.mrp ?? 0);
+      quoteLines.push({
+        name: String(product.itemName ?? product.shortName ?? product.sku ?? 'Item'),
+        sku: String(product.sku ?? ''),
+        quantity: Math.round(Number(line.quantity)),
+        unitPrice,
+        databaseLabel: source.label,
+        databaseKey: source.key,
+        productId: line.productId,
+      });
+    }
+
+    const subtotal = quoteLines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+    const settings = await this.access.getSettings();
+    if (settings.minOrderAmount > 0 && subtotal < settings.minOrderAmount) {
+      throw new BadRequestException(
+        `Quotation requests require a minimum cart of ₹${settings.minOrderAmount.toLocaleString('en-IN')}`,
+      );
+    }
+
+    const quotation = await this.quotations.createFromLines({
+      requestId,
+      channel: 'request',
+      status: 'requested',
+      emailCustomer: false,
+      retailer: {
+        businessName: dto.retailer.businessName,
+        contactName: dto.retailer.contactName,
+        email: dto.retailer.email,
+        phone: dto.retailer.phone,
+        city: dto.retailer.city,
+      },
+      lines: quoteLines,
+      note: dto.note,
+    });
+    if (!quotation) throw new BadRequestException('Unable to create quotation request');
+    return quotation;
+  }
+
+  myQuotations(email: string, phone?: string) {
+    return this.quotations.listForCustomer(email, phone);
+  }
+
+  async createQuotation(dto: StorefrontEnquiryDto, channel: 'enquiry' | 'whatsapp' = 'whatsapp') {
+    const requestId = dto.requestId?.trim() || randomUUID();
+    const quoteLines: Array<{
+      name: string;
+      sku: string;
+      quantity: number;
+      unitPrice: number;
+      databaseLabel?: string;
+    }> = [];
+
+    for (const line of dto.lines) {
+      const source = this.registry.source(line.databaseKey);
+      const db = await this.registry.database(source.key);
+      if (!ObjectId.isValid(line.productId)) {
+        throw new BadRequestException(`Invalid product id for ${line.databaseKey}`);
+      }
+      const product = await db.collection(PRODUCTS).findOne({
+        _id: new ObjectId(line.productId),
+        isActive: true,
+        isAddedInB2B: true,
+      });
+      if (!product) {
+        throw new BadRequestException(`Product unavailable for quotation (${line.productId})`);
+      }
+      const unitPrice = (product.storePrice && Number(product.storePrice) > 0)
+        ? this.number(product.storePrice)
+        : (product.sellingPrice && Number(product.sellingPrice) > 0)
+        ? this.number(product.sellingPrice)
+        : (product.mrp && Number(product.mrp) > 0)
+        ? this.number(product.mrp)
+        : 0;
+      quoteLines.push({
+        name: String(product.itemName ?? product.shortName ?? product.sku ?? 'Item'),
+        sku: String(product.sku ?? ''),
+        quantity: Math.round(Number(line.quantity)),
+        unitPrice,
+        databaseLabel: source.label,
+      });
+    }
+
+    return this.quotations
+      .createFromLines({
+        requestId,
+        channel: channel === 'whatsapp' ? 'whatsapp' : 'enquiry',
+        status: 'requested',
+        emailCustomer: false,
+        retailer: {
+          businessName: dto.retailer.businessName,
+          contactName: dto.retailer.contactName,
+          email: dto.retailer.email,
+          phone: dto.retailer.phone,
+          city: dto.retailer.city,
+        },
+        lines: quoteLines,
+        note: dto.note,
+      })
+      .then((quotation) => {
+        if (!quotation) throw new BadRequestException('Unable to build quotation from cart lines');
+        return quotation;
+      });
+  }
+
+  quotationPdf(id: string) {
+    return this.quotations.getPdf(id);
   }
 
   private async loadOffers(db: Db, source: DatabaseSource, search?: string): Promise<StorefrontOffer[]> {
@@ -168,6 +350,13 @@ export class StorefrontService {
       const price = this.number(product.storePrice ?? product.sellingPrice ?? product.mrp ?? 0);
       const mrp = product.mrp == null ? null : this.number(product.mrp);
       const name = String(product.itemName ?? product.shortName ?? sku);
+      // Kept for API/compat; storefront ordering no longer uses ERP MOQ.
+      const moq = Math.max(1, Math.round(this.number(product.itemPerUnit ?? product.minimumShelfFit ?? 1)));
+      const bundlePieces = this.normalizeBundlePieces(product.bundlePieces);
+      // MOQ-derived minimum disabled — order minimum is always 1 bundle/piece.
+      // const minBundles = this.minBundlesFromMoq(moq, bundlePieces);
+      const minBundles = 1;
+      const availableBundles = this.availableBundlesFromStock(total, bundlePieces);
       return {
         id: `${source.key}:${productId}`,
         databaseKey: source.key,
@@ -178,7 +367,10 @@ export class StorefrontService {
         name,
         price,
         mrp,
-        moq: Math.max(1, Math.round(this.number(product.itemPerUnit ?? product.minimumShelfFit ?? 1))),
+        moq,
+        bundlePieces,
+        minBundles,
+        availableBundles,
         category: { key: categoryKey, name: categoryName },
         subCategory: subCategoryName
           ? { key: this.slugify(subCategoryName), name: subCategoryName }
@@ -189,7 +381,7 @@ export class StorefrontService {
           warehouse: balance.warehouse,
           store: balance.store,
           inTransit: balance.inTransit,
-          available: total > 0,
+          available: availableBundles > 0,
         },
         specifications: {
           SKU: sku,
@@ -237,6 +429,25 @@ export class StorefrontService {
         databaseLabel: source.label,
         enquiryId: String(existing._id),
         created: false,
+        lines: Array.isArray(existing.lines)
+          ? existing.lines.map(
+              (line: {
+                productId?: unknown
+                sku?: unknown
+                name?: unknown
+                quantity?: unknown
+                unitPrice?: unknown
+                amount?: unknown
+              }) => ({
+              productId: String(line.productId ?? ''),
+              sku: String(line.sku ?? ''),
+              name: String(line.name ?? line.sku ?? ''),
+              quantity: Number(line.quantity ?? 0),
+              unitPrice: Number(line.unitPrice ?? 0),
+              amount: Number(line.amount ?? 0),
+            }),
+            )
+          : [],
       };
     }
 
@@ -255,18 +466,57 @@ export class StorefrontService {
       const product = byId.get(line.productId)!;
       const sku = String(product.sku);
       const balance = balances.get(sku);
-      const available = (balance?.warehouse ?? 0) + (balance?.store ?? 0);
-      if (line.quantity > available) {
-        throw new BadRequestException(`Insufficient stock for ${sku}; ${available} available`);
+      const ledgerPieces = (balance?.warehouse ?? 0) + (balance?.store ?? 0);
+      // MOQ from ERP disabled for storefront enquiry validation.
+      // const moq = Math.max(1, Math.round(this.number(product.itemPerUnit ?? product.minimumShelfFit ?? 1)));
+      const bundlePieces = this.normalizeBundlePieces(product.bundlePieces);
+      // const minBundles = this.minBundlesFromMoq(moq, bundlePieces);
+      const minBundles = 1;
+      const availableBundles = this.availableBundlesFromStock(ledgerPieces, bundlePieces);
+      const minPieces = bundlePieces > 1 ? bundlePieces : 1;
+      const maxPieces = availableBundles * bundlePieces;
+      const quantity = Math.round(Number(line.quantity));
+
+      if (!Number.isFinite(quantity) || quantity < 1) {
+        throw new BadRequestException(`Invalid quantity for ${sku}`);
       }
-      const unitPrice = this.number(product.storePrice ?? product.sellingPrice ?? product.mrp ?? 0);
+      if (availableBundles <= 0) {
+        throw new BadRequestException(`Out of stock for ${sku}`);
+      }
+      if (quantity < minPieces) {
+        throw new BadRequestException(
+          bundlePieces > 1
+            ? `Minimum order for ${sku} is ${minBundles} bundle (${minPieces} pieces)`
+            : `Minimum order for ${sku} is ${minPieces} piece`,
+        );
+      }
+      if (quantity > maxPieces) {
+        throw new BadRequestException(
+          bundlePieces > 1
+            ? `Only ${availableBundles} bundles available for ${sku}`
+            : `Insufficient stock for ${sku}; ${ledgerPieces} available`,
+        );
+      }
+      if (bundlePieces > 1 && quantity % bundlePieces !== 0) {
+        throw new BadRequestException(`Quantity for ${sku} must be whole bundles of ${bundlePieces} pieces`);
+      }
+
+      const unitPrice = (product.storePrice && Number(product.storePrice) > 0)
+        ? this.number(product.storePrice)
+        : (product.sellingPrice && Number(product.sellingPrice) > 0)
+        ? this.number(product.sellingPrice)
+        : (product.mrp && Number(product.mrp) > 0)
+        ? this.number(product.mrp)
+        : 0;
       return {
         productId: product._id,
         sku,
         name: String(product.itemName ?? sku),
-        quantity: line.quantity,
+        quantity,
         unitPrice,
-        amount: unitPrice * line.quantity,
+        amount: unitPrice * quantity,
+        bundlePieces,
+        bundles: bundlePieces > 1 ? quantity / bundlePieces : quantity,
       };
     });
     const now = new Date();
@@ -304,6 +554,14 @@ export class StorefrontService {
       databaseLabel: source.label,
       enquiryId: String(inserted.insertedId),
       created: true,
+      lines: enquiryLines.map((line) => ({
+        productId: String(line.productId),
+        sku: line.sku,
+        name: line.name,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        amount: line.amount,
+      })),
     };
   }
 
@@ -331,7 +589,9 @@ export class StorefrontService {
   }
 
   private resolveMediaUrl(base: string | undefined, value: string): string {
-    if (/^https?:\/\//i.test(value) || !base) return value;
+    if (/^https?:\/\//i.test(value)) return value;
+    if (value.startsWith('/images/')) return value;
+    if (!base) return value;
     try {
       return new URL(value, `${base}/`).toString();
     } catch {
@@ -348,9 +608,25 @@ export class StorefrontService {
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
+  private normalizeBundlePieces(value: unknown): number {
+    const n = Math.round(this.number(value));
+    if (n < 1) return 1;
+    return Math.min(10_000, n);
+  }
+
+  private minBundlesFromMoq(moqPieces: number, bundlePieces: number): number {
+    if (bundlePieces <= 1) return Math.max(1, Math.round(moqPieces));
+    return Math.max(1, Math.round(moqPieces / bundlePieces));
+  }
+
+  private availableBundlesFromStock(stockPieces: number, bundlePieces: number): number {
+    if (bundlePieces <= 1) return Math.max(0, Math.round(stockPieces));
+    return Math.max(0, Math.round(stockPieces / bundlePieces));
+  }
+
   private offerSorter(sort: StorefrontCatalogQueryDto['sort']) {
-    if (sort === 'price-asc') return (a: StorefrontOffer, b: StorefrontOffer) => a.price - b.price;
-    if (sort === 'price-desc') return (a: StorefrontOffer, b: StorefrontOffer) => b.price - a.price;
+    if (sort === 'price-asc') return (a: StorefrontOffer, b: StorefrontOffer) => (a.price ?? 0) - (b.price ?? 0);
+    if (sort === 'price-desc') return (a: StorefrontOffer, b: StorefrontOffer) => (b.price ?? 0) - (a.price ?? 0);
     if (sort === 'name') return (a: StorefrontOffer, b: StorefrontOffer) => a.name.localeCompare(b.name);
     return (a: StorefrontOffer, b: StorefrontOffer) =>
       Number(b.stock.available) - Number(a.stock.available) || a.name.localeCompare(b.name);

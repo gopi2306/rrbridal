@@ -1,14 +1,16 @@
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import site from '@/data/site'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { Button } from '@/components/ui/Button'
 import { FadeIn } from '@/components/ui/FadeIn'
-import { getBridalImage } from '@/lib/images'
-import { generalEnquiryUrl } from '@/lib/whatsapp'
+import { mediaSrc } from '@/lib/media'
+import { useGeneralEnquiryUrl } from '@/lib/whatsapp'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 
 export function BridalSpotlight() {
   const reduced = usePrefersReducedMotion()
+  const whatsappUrl = useGeneralEnquiryUrl()
+  const { branding, premium } = useSiteContent()
 
   return (
     <section className="relative overflow-hidden border-y border-outline/30 py-24 md:py-32">
@@ -21,7 +23,7 @@ export function BridalSpotlight() {
         <FadeIn>
           <p className="label-caps text-gold">Signature</p>
           <h2 className="mt-4 font-display text-4xl leading-tight text-ink md:text-5xl lg:text-6xl">
-            {site.slogan}
+            {branding.slogan}
           </h2>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-ink-muted">
             Premium partywear, heavy handwork suits, and occasion-ready wholesale pieces — crafted
@@ -34,7 +36,7 @@ export function BridalSpotlight() {
             <Button to="/partywear" variant="outline">
               Partywear
             </Button>
-            <Button href={generalEnquiryUrl()} variant="ghost" external>
+            <Button href={whatsappUrl} variant="ghost" external>
               Bridal enquiry
             </Button>
           </div>
@@ -49,7 +51,7 @@ export function BridalSpotlight() {
             <div className="absolute -inset-3 bg-brand/15 blur-2xl" />
             <Link to="/premium" className="relative block overflow-hidden gold-outline">
               <img
-                src={getBridalImage()}
+                src={mediaSrc(premium.imageUrl)}
                 alt="Premium and bridal collection"
                 loading="lazy"
                 className="aspect-[4/5] w-full object-cover"

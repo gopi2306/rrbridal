@@ -1,15 +1,17 @@
 import { Link } from 'react-router-dom'
 import { FadeIn } from '@/components/ui/FadeIn'
-import { getHeroImage } from '@/lib/images'
+import { useSiteContent } from '@/context/SiteContentContext'
+import { mediaSrc } from '@/lib/media'
 
 export function CraftFeature() {
+  const { about } = useSiteContent()
   return (
     <section className="mx-auto max-w-container-max px-margin-mobile py-16 md:px-margin-desktop md:py-24">
       <div className="grid grid-cols-1 items-center gap-gutter md:grid-cols-12">
         <FadeIn className="group relative md:col-span-7">
           <div className="absolute inset-0 -z-10 translate-x-3 translate-y-3 bg-gold/10 transition-transform duration-500 group-hover:translate-x-5 group-hover:translate-y-5" />
           <img
-            src={getHeroImage()}
+            src={mediaSrc(about.imageUrl)}
             alt="Premium textile craftsmanship"
             loading="lazy"
             className="aspect-[1/1.15] w-full object-cover grayscale-[15%] transition-all duration-700 group-hover:grayscale-0 gold-outline"

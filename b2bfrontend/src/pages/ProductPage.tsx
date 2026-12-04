@@ -2,16 +2,71 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BreadcrumbBar } from '@/components/layout/BreadcrumbBar'
 import { Button } from '@/components/ui/Button'
+import { WhatsAppPickerModal } from '@/components/ui/WhatsAppPickerModal'
 import { ProductGallery } from '@/components/product/ProductGallery'
 import { RelatedProducts } from '@/components/product/RelatedProducts'
-import { formatPrice, getCategoryById } from '@/lib/data'
+import { getCategoryById } from '@/lib/data'
 import { titleCase } from '@/lib/format'
-import { getProductShareUrl, productEnquiryUrl } from '@/lib/whatsapp'
+import {
+  buildWhatsAppUrl,
+  getProductShareUrl,
+  productEnquiryMessage,
+  trackWhatsAppEnquiry,
+  useWhatsAppOptions,
+} from '@/lib/whatsapp'
+import type { WhatsAppNumberOption } from '@/lib/site-contact'
+import { useAccess } from '@/context/AccessContext'
 import { useShop } from '@/context/ShopContext'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { QuantityInput } from '@/components/ui/QuantityInput'
+import { ProductPrice } from '@/components/ui/ProductPrice'
 import { fetchProduct, productPath } from '@/lib/api'
 import { useCatalog } from '@/context/CatalogContext'
+import {
+  formatBundleBreakdown,
+  formatBundleStockOverrunNote,
+  getMaxOrderUnits,
+  getMinOrderUnits,
+  isBundledProduct,
+  isProductOrderable,
+  orderUnitsToPieces,
+} from '@/lib/quantity'
 import type { Product } from '@/types'
+
+function toProduct(offer: Product | (Omit<Product, 'views' | 'categoryPath'> & Partial<Product>)): Product {
+  const bundlePieces = Math.max(1, Math.round(Number(offer.bundlePieces) || 1))
+  const moq = Math.max(1, Math.round(Number(offer.moq) || 1))
+  // MOQ-derived minBundles disabled — storefront minimum is always 1.
+  // const minBundles =
+  //   offer.minBundles != null
+  //     ? Math.max(1, Math.round(offer.minBundles))
+  //     : bundlePieces > 1
+  //       ? Math.max(1, Math.round(moq / bundlePieces))
+  //       : moq
+  const minBundles = 1
+  const availableBundles =
+    offer.availableBundles != null
+      ? Math.max(0, Math.round(offer.availableBundles))
+      : bundlePieces > 1
+        ? Math.max(0, Math.round((offer.stock?.total ?? 0) / bundlePieces))
+        : Math.max(0, offer.stock?.total ?? 0)
+  return {
+    ...offer,
+    views: offer.views ?? 0,
+    categoryPath: offer.categoryPath ?? offer.category.key,
+    moq,
+    bundlePieces,
+    minBundles,
+    availableBundles,
+    stock: {
+      total: offer.stock?.total ?? 0,
+      warehouse: offer.stock?.warehouse ?? 0,
+      store: offer.stock?.store ?? 0,
+      inTransit: offer.stock?.inTransit ?? 0,
+      available: offer.stock?.available ?? availableBundles > 0,
+    },
+  }
+}
 
 export function ProductPage() {
   const { databaseKey, productId } = useParams()
@@ -21,13 +76,43 @@ export function ProductPage() {
   const [loading, setLoading] = useState(!cached)
   const [loadError, setLoadError] = useState('')
   const { addToCart, toggleWishlist, isInWishlist } = useShop()
-  const [qty, setQty] = useState(product?.moq ?? 1)
+  const { pricesVisible } = useAccess()
+  const [qty, setQty] = useState(() => (cached ? getMinOrderUnits(cached) : 1))
   const [added, setAdded] = useState(false)
+  const [waPickerOpen, setWaPickerOpen] = useState(false)
+  const available = product ? isProductOrderable(product) : false
+  const waOptions = useWhatsAppOptions()
+  const productShareUrl = product ? getProductShareUrl(productPath(product)) : ''
+  const waMessage = product
+    ? productEnquiryMessage(product.name, productShareUrl, !available)
+    : ''
+
+  const openProductWhatsApp = (option?: WhatsAppNumberOption) => {
+    if (!product) return
+    const target = option || waOptions[0]
+    if (!target) return
+    trackWhatsAppEnquiry({
+      source: 'product',
+      databaseKey: product.databaseKey,
+      productId: product.productId,
+      productName: product.name,
+      note: target.label,
+    })
+    window.open(buildWhatsAppUrl(waMessage, target.number), '_blank', 'noopener,noreferrer')
+  }
+
+  const onWhatsAppClick = () => {
+    if (waOptions.length > 1) {
+      setWaPickerOpen(true)
+      return
+    }
+    openProductWhatsApp(waOptions[0])
+  }
 
   useEffect(() => {
     if (cached) {
       setProduct(cached)
-      setQty(cached.moq)
+      setQty(getMinOrderUnits(cached))
       setLoading(false)
       return
     }
@@ -36,8 +121,9 @@ export function ProductPage() {
     setLoading(true)
     fetchProduct(databaseKey, productId, controller.signal)
       .then((offer) => {
-        setProduct({ ...offer, views: 0, categoryPath: offer.category.key })
-        setQty(offer.moq)
+        const next = toProduct({ ...offer, views: 0, categoryPath: offer.category.key })
+        setProduct(next)
+        setQty(getMinOrderUnits(next))
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : 'Product unavailable')
@@ -64,14 +150,16 @@ export function ProductPage() {
     )
   }
 
-  const whatsappUrl = productEnquiryUrl(product.name, getProductShareUrl(productPath(product)))
   const categoryId = product.category.key
   const category = getCategoryById(categoryId)
   const wished = isInWishlist(product.id)
-  const available = product.stock.available && product.stock.total >= product.moq
+  const bundled = isBundledProduct(product)
+  const minUnits = getMinOrderUnits(product)
+  const maxUnits = getMaxOrderUnits(product)
+  const overrunNote = bundled ? formatBundleStockOverrunNote(qty, product) : null
 
   const handleAddToCart = () => {
-    addToCart(product, Math.max(qty, product.moq))
+    addToCart(product, orderUnitsToPieces(qty, product))
     setAdded(true)
     window.setTimeout(() => setAdded(false), 2000)
   }
@@ -91,39 +179,62 @@ export function ProductPage() {
           <ProductGallery product={product} />
 
           <div className="lg:sticky lg:top-[calc(var(--header-height)+1rem)]">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-brand">{product.databaseLabel}</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-brand">
+              {product.category.name}
+            </p>
             <h1 className="mt-3 font-display text-2xl font-semibold leading-tight text-ink sm:text-3xl md:text-4xl">
               {titleCase(product.name)}
             </h1>
-            <p className="mt-4 text-2xl font-semibold text-ink">{formatPrice(product.price)}</p>
+            <div className="mt-4">
+              <ProductPrice
+                item={product}
+                visible={pricesVisible}
+                size="lg"
+                showOrderSave
+                pieces={orderUnitsToPieces(qty, product)}
+              />
+            </div>
             <p className="mt-1 text-sm text-ink-muted">
-              Minimum order: {product.moq} pieces · Prices in INR
+              {bundled
+                ? `Minimum order: 1 bundle · ${product.bundlePieces} pcs each · Prices in INR`
+                : `Minimum order: 1 piece · Prices in INR`}
             </p>
             <p className={`mt-2 text-sm font-medium ${available ? 'text-emerald-700' : 'text-red-600'}`}>
-              {available ? `${product.stock.total} units available` : 'Currently unavailable'}
+              {available
+                ? bundled
+                  ? `${maxUnits} bundle${maxUnits === 1 ? '' : 's'} available`
+                  : `${product.stock.total} units available`
+                : 'Currently unavailable'}
             </p>
+            {available && bundled && (
+              <p className="mt-1 text-xs text-ink-faint">{product.stock.total} pieces in stock</p>
+            )}
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <label className="text-sm text-ink-muted" htmlFor="product-qty">
-                Quantity
+                {bundled ? 'Bundles' : 'Quantity'}
               </label>
-              <input
+              <QuantityInput
                 id="product-qty"
-                type="number"
-                min={product.moq}
-                max={product.stock.total}
+                min={minUnits}
+                max={maxUnits}
                 value={qty}
-                onChange={(e) =>
-                  setQty(Math.min(product.stock.total, Math.max(product.moq, Number(e.target.value) || product.moq)))
-                }
-                className="w-24 rounded-xl border border-ink/10 bg-surface px-3 py-2 text-sm text-ink"
+                onChange={setQty}
               />
             </div>
+            {bundled && (
+              <p className="mt-2 text-sm text-ink-muted">{formatBundleBreakdown(qty, product)}</p>
+            )}
+            {overrunNote && (
+              <p className="mt-2 text-sm leading-relaxed text-amber-800/90">{overrunNote}</p>
+            )}
 
             <div className="mt-6 flex flex-wrap gap-3">
-              <Button onClick={handleAddToCart} disabled={!available} className="flex-1 sm:flex-none">
-                {added ? 'Added to cart' : 'Add to cart'}
-              </Button>
+              {pricesVisible && (
+                <Button onClick={handleAddToCart} disabled={!available} className="flex-1 sm:flex-none">
+                  {added ? 'Added to cart' : 'Add to cart'}
+                </Button>
+              )}
               <Tooltip label={wished ? 'Remove from wishlist' : 'Add to wishlist'} side="top">
                 <button
                   type="button"
@@ -141,7 +252,11 @@ export function ProductPage() {
             </div>
 
             <div className="mt-6 flex flex-wrap gap-3">
-              <Button href={whatsappUrl} variant="whatsapp" external className="flex-1 sm:flex-none">
+              <Button
+                variant="whatsapp"
+                className="flex-1 sm:flex-none"
+                onClick={onWhatsAppClick}
+              >
                 Enquire on WhatsApp
               </Button>
               <Button to={`/${categoryId}`} variant="ghost" className="flex-1 sm:flex-none">
@@ -169,15 +284,25 @@ export function ProductPage() {
       </section>
 
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-ink/8 bg-surface/95 p-3 backdrop-blur-lg lg:hidden">
-        <Button href={whatsappUrl} variant="whatsapp" external className="flex-1">
+        <Button variant="whatsapp" className="flex-1" onClick={onWhatsAppClick}>
           WhatsApp
         </Button>
-        <Button onClick={handleAddToCart} disabled={!available} className="flex-1">
-          Add to cart
-        </Button>
+        {pricesVisible && (
+          <Button onClick={handleAddToCart} disabled={!available} className="flex-1">
+            Add to cart
+          </Button>
+        )}
       </div>
 
       <RelatedProducts product={product} />
+      <WhatsAppPickerModal
+        open={waPickerOpen}
+        onCancel={() => setWaPickerOpen(false)}
+        onSelect={(option) => {
+          openProductWhatsApp(option)
+          setWaPickerOpen(false)
+        }}
+      />
     </>
   )
 }

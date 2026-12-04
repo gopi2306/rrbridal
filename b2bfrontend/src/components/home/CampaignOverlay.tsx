@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { motion, useScroll } from "framer-motion";
 import { formatPrice, getProductsByFeatured } from "@/lib/data";
 import { getCampaignBanner } from "@/lib/images";
+import { mediaSrc } from "@/lib/media";
+import { useSiteContent } from "@/context/SiteContentContext";
 import { SafeImage } from "@/components/ui/SafeImage";
 import { getProductImage } from "@/lib/images";
 import { titleCase } from "@/lib/format";
@@ -14,13 +16,16 @@ import {
 } from "@/hooks/useParallaxPx";
 import { useCatalog } from "@/context/CatalogContext";
 import { productPath } from "@/lib/api";
+import { formatMinOrderLabel } from "@/lib/quantity";
 
 export function CampaignOverlay() {
   const { products: catalogProducts } = useCatalog();
+  const { campaign } = useSiteContent();
   const reduced = usePrefersReducedMotion();
   const sectionRef = useRef<HTMLElement>(null);
   const products = getProductsByFeatured("summer", catalogProducts).slice(0, 4);
   const banner = getCampaignBanner();
+  const bannerSrc = mediaSrc(campaign.imageUrl || banner.src);
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
@@ -36,28 +41,27 @@ export function CampaignOverlay() {
           style={reduced ? undefined : { y: bannerY }}
           transformTemplate={parallaxTransformTemplate}
         >
-          <SafeImage
-            src={banner.src}
+            <SafeImage
+            src={bannerSrc}
             fallback={banner.fallback}
-            alt="Summer wholesale collection"
+            alt={campaign.title}
             className="h-[115%] w-full object-cover"
           />
         </motion.div>
         <div className="absolute inset-0 bg-linear-to-r from-canvas/92 via-canvas/55 to-canvas/15" />
         <div className="absolute inset-x-0 bottom-0 z-20 px-margin-mobile pb-10 pt-20 sm:pb-8 sm:pt-16 md:inset-x-auto md:left-margin-desktop md:top-1/2 md:max-w-sm md:-translate-y-1/2 md:px-0 md:pb-0 md:pt-0">
-          <p className="label-caps text-brand">Summer wholesale</p>
+          <p className="label-caps text-brand">{campaign.eyebrow}</p>
           <h2 className="mt-2 text-2xl font-semibold text-ink sm:text-3xl md:text-4xl">
-            Summer collection
+            {campaign.title}
           </h2>
           <p className="mt-3 max-w-xs text-sm leading-relaxed text-ink-muted">
-            Lightweight suits and kurti sets — bulk-ready stock from Surat, MOQ
-            from 4 pcs.
+            {campaign.subtitle}
           </p>
           <Link
-            to="/readymade"
+            to={campaign.ctaHref}
             className="label-caps mt-6 inline-flex bg-brand px-6 py-3 text-white shadow-[0_12px_28px_-10px_rgba(233,30,140,0.45)] transition-colors hover:bg-brand-dark"
           >
-            View collection
+            {campaign.ctaLabel}
           </Link>
         </div>
       </div>
@@ -78,7 +82,7 @@ export function CampaignOverlay() {
                   {titleCase(product.name)}
                 </p>
                 <p className="mt-0.5 text-xs tabular-nums text-ink-muted">
-                  MOQ {product.moq} · {formatPrice(product.price)}
+                  {formatMinOrderLabel(product)} · {formatPrice(product.price)}
                 </p>
               </Link>
             </StaggerItem>

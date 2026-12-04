@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom'
 import { FadeIn } from '@/components/ui/FadeIn'
-import site from '@/data/site'
+import { useSiteContent } from '@/context/SiteContentContext'
 
 export function ManifestoSection() {
+  const { branding } = useSiteContent()
   return (
     <section className="mx-auto max-w-container-max px-margin-mobile py-24 md:px-margin-desktop md:py-32">
       <div className="grid grid-cols-1 gap-gutter md:grid-cols-12">
@@ -17,7 +18,7 @@ export function ManifestoSection() {
           <h2 className="font-display text-3xl font-light leading-tight text-ink md:text-5xl">
             Factory-direct ethnic wear for retailers who need{' '}
             <span className="text-maroon italic">consistent reorders</span>. Based in Surat Textile
-            Market, {site.name} supplies salwar suits, kurtis, and bridal stock at trade MOQ.
+            Market, {branding.name} supplies salwar suits, kurtis, and bridal stock at trade MOQ.
           </h2>
           <Link
             to="/about"

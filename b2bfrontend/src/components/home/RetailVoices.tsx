@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { testimonials } from "@/data/testimonials";
+import { useSiteContent } from "@/context/SiteContentContext";
 import type { Testimonial } from "@/types";
 import { FadeIn } from "@/components/ui/FadeIn";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
@@ -54,14 +54,15 @@ function VoiceCard({ testimonial }: { testimonial: Testimonial }) {
 }
 
 export function RetailVoices() {
+  const { testimonials } = useSiteContent();
   const reduced = usePrefersReducedMotion();
   const scrollRef = useRef<HTMLDivElement>(null);
   const pausedRef = useRef(false);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loopedTestimonials = useMemo(
-    () => [...testimonials, ...testimonials],
-    [],
+    () => (testimonials.length ? [...testimonials, ...testimonials] : []),
+    [testimonials],
   );
 
   const pause = () => {
@@ -123,6 +124,8 @@ export function RetailVoices() {
       if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
     };
   }, [reduced]);
+
+  if (testimonials.length === 0) return null;
 
   return (
     <section className="relative section-pad overflow-hidden">

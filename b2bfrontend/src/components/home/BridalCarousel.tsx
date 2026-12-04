@@ -2,6 +2,8 @@ import { useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { getProductsByCategory } from '@/lib/data'
 import { getBridalBanner } from '@/lib/images'
+import { mediaSrc } from '@/lib/media'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { SafeImage } from '@/components/ui/SafeImage'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { HomeProductCard } from '@/components/home/HomeProductCard'
@@ -10,6 +12,7 @@ export function BridalCarousel() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const products = getProductsByCategory('premium').slice(0, 8)
   const banner = getBridalBanner()
+  const { premium } = useSiteContent()
 
   const scroll = (dir: -1 | 1) => {
     scrollRef.current?.scrollBy({ left: dir * 340, behavior: 'smooth' })
@@ -20,7 +23,7 @@ export function BridalCarousel() {
       <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr] lg:items-stretch">
         <Link to="/premium" className="group relative min-h-[320px] overflow-hidden lg:min-h-full">
           <SafeImage
-            src={banner.src}
+            src={mediaSrc(premium.imageUrl || banner.src)}
             fallback={banner.fallback}
             alt="Premium and bridal wholesale"
             className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"

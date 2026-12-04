@@ -21,7 +21,7 @@ describe('multi-database business service', () => {
     ]);
     registry = new ConnectionRegistryService();
     service = new BusinessService(registry);
-    storefront = new StorefrontService(registry);
+    storefront = new StorefrontService(registry, {} as never, {} as never);
 
     const quantities = [5, 8, 13];
     for (const [index, key] of ['one', 'two', 'three'].entries()) {
@@ -144,7 +144,7 @@ describe('multi-database business service', () => {
     ]);
     registry = new ConnectionRegistryService();
     service = new BusinessService(registry);
-    storefront = new StorefrontService(registry);
+    storefront = new StorefrontService(registry, {} as never, {} as never);
     await (await registry.database('healthy')).collection('inventoryledgerentries').insertOne({
       sku: 'SKU-X',
       qtyDelta: 1,

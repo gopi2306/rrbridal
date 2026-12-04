@@ -2,19 +2,23 @@ import { Link } from 'react-router-dom'
 import { FadeIn } from '@/components/ui/FadeIn'
 import { Button } from '@/components/ui/Button'
 import { formatPrice, getProductsByFeatured } from '@/lib/data'
-import { getProductImage, getHeroImage } from '@/lib/images'
+import { getProductImage } from '@/lib/images'
+import { mediaSrc } from '@/lib/media'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { productPath } from '@/lib/api'
 import { titleCase } from '@/lib/format'
+import { formatMinOrderLabel } from '@/lib/quantity'
 
 export function FeaturedCollection() {
   const hero = getProductsByFeatured('summer')[0]
+  const { campaign } = useSiteContent()
 
   return (
     <section className="mx-auto max-w-container-max px-margin-mobile py-20 md:px-margin-desktop md:py-28">
       <div className="grid items-center gap-gutter overflow-hidden border border-outline/30 bg-surface lg:grid-cols-2">
         <FadeIn className="relative min-h-[300px] lg:min-h-[520px]">
           <img
-            src={getHeroImage()}
+            src={mediaSrc(campaign.imageUrl)}
             alt="Summer special collection"
             loading="lazy"
             className="absolute inset-0 h-full w-full object-cover"
@@ -41,7 +45,7 @@ export function FeaturedCollection() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-ink">{titleCase(hero.name)}</p>
                 <p className="text-sm tabular-nums text-gold">
-                  MOQ {hero.moq} pcs · {formatPrice(hero.price)}
+                  {formatMinOrderLabel(hero)} · {formatPrice(hero.price)}
                 </p>
               </div>
             </div>

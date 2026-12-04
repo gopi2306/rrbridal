@@ -1,8 +1,9 @@
 import { FadeIn } from '@/components/ui/FadeIn'
 import { Button } from '@/components/ui/Button'
-import { generalEnquiryUrl } from '@/lib/whatsapp'
+import { useGeneralEnquiryUrl } from '@/lib/whatsapp'
 
 export function CtaBand() {
+  const whatsappUrl = useGeneralEnquiryUrl()
   return (
     <section className="mx-4 mb-24">
       <FadeIn>
@@ -18,7 +19,7 @@ export function CtaBand() {
             Message us on WhatsApp for catalogue access, MOQ details, and bulk pricing.
           </p>
           <div className="relative mt-8 flex flex-wrap justify-center gap-4">
-            <Button href={generalEnquiryUrl()} variant="whatsapp" external>
+            <Button href={whatsappUrl} variant="whatsapp" external>
               Enquire on WhatsApp
             </Button>
             <Button to="/contact" variant="ghost" className="border-white/25 text-white hover:border-white hover:text-white">

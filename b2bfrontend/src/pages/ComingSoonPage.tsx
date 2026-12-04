@@ -1,19 +1,23 @@
 import { useEffect } from 'react'
 import { motion } from 'framer-motion'
-import site from '@/data/site'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { HERO_PATHS } from '@/lib/images'
-import { buildWhatsAppUrl } from '@/lib/whatsapp'
+import { mediaSrc } from '@/lib/media'
+import { telHref, useSiteContact } from '@/lib/site-contact'
+import { useWhatsAppMessageUrl } from '@/lib/whatsapp'
 import { SafeImage } from '@/components/ui/SafeImage'
 import { Button } from '@/components/ui/Button'
 
-const notifyUrl = buildWhatsAppUrl(
-  'Hi, I am interested in Bilal Textiles. Please notify me when your online catalogue launches.',
-)
-
 export function ComingSoonPage() {
+  const { phone } = useSiteContact()
+  const { branding } = useSiteContent()
+  const notifyUrl = useWhatsAppMessageUrl(
+    `Hi, I am interested in ${branding.name}. Please notify me when your online catalogue launches.`,
+  )
+
   useEffect(() => {
-    document.title = `${site.name} — Coming Soon`
-  }, [])
+    document.title = `${branding.name} — Coming Soon`
+  }, [branding.name])
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-obsidian text-inverse">
@@ -40,20 +44,20 @@ export function ComingSoonPage() {
         >
           <div className="mx-auto inline-flex items-center rounded-full border border-outline/45 bg-canvas-warm/92 px-5 py-3 shadow-soft ring-1 ring-black/[0.04] backdrop-blur-sm">
             <img
-              src="/logo.png"
-              alt={site.name}
+              src={mediaSrc(branding.logoUrl)}
+              alt={branding.name}
               className="h-9 w-auto md:h-10"
             />
           </div>
 
-          <p className="label-caps mt-10 text-brand-soft">{site.tagline}</p>
+          <p className="label-caps mt-10 text-brand-soft">{branding.tagline}</p>
 
           <h1 className="mt-5 font-display text-4xl font-semibold leading-tight tracking-tight md:text-5xl lg:text-6xl">
             Coming Soon
           </h1>
 
           <p className="mx-auto mt-5 max-w-md text-base leading-relaxed text-inverse-muted md:text-lg">
-            {site.slogan}. Our wholesale catalogue is being prepared ! Contact us for more information
+            {branding.slogan}. Our wholesale catalogue is being prepared ! Contact us for more information
             and bulk pricing.
           </p>
 
@@ -62,7 +66,7 @@ export function ComingSoonPage() {
               Contact us on WhatsApp
             </Button>
             <Button
-              href={`tel:${site.phone.replace(/\s/g, '')}`}
+              href={telHref(phone)}
               variant="outline"
               className="w-full border-inverse/30 text-inverse hover:border-brand hover:text-brand-soft sm:w-auto"
             >
@@ -75,7 +79,7 @@ export function ComingSoonPage() {
       </main>
 
       <footer className="relative z-10 border-t border-inverse/10 px-margin-mobile py-5 text-center text-xs text-inverse-faint md:px-margin-desktop">
-        {site.copyright}
+        {branding.copyright}
       </footer>
     </div>
   )

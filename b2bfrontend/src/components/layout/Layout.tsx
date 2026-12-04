@@ -17,11 +17,11 @@ export function Layout() {
       <Header />
       {sourceErrors.length > 0 && (
         <div className="border-b border-amber-300/40 bg-amber-50 px-4 py-2 text-center text-xs text-amber-900">
-          Some business catalogues are temporarily unavailable. Available products are still shown.
+          Some catalogues are temporarily unavailable. Available products are still shown.
         </div>
       )}
       <main className={`flex-1 ${isHome ? '' : 'pt-[var(--header-height)]'}`}>
-        <Outlet />
+        <Outlet key={pathname} />
       </main>
       <Footer />
       <BackToTopFab />

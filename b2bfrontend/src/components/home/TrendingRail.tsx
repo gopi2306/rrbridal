@@ -9,9 +9,10 @@ import {
   products,
 } from '@/lib/data'
 import { getProductImage } from '@/lib/images'
-import { productEnquiryUrl, getProductShareUrl } from '@/lib/whatsapp'
+import { useProductEnquiryUrl, getProductShareUrl, trackWhatsAppEnquiry } from '@/lib/whatsapp'
 import { productPath } from '@/lib/api'
 import { titleCase } from '@/lib/format'
+import { formatMinOrderLabel, isProductOrderable } from '@/lib/quantity'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { FadeIn } from '@/components/ui/FadeIn'
 
@@ -32,7 +33,11 @@ function getTabProducts(tab: TabId): Product[] {
 function RailCard({ product }: { product: Product }) {
   const reduced = usePrefersReducedMotion()
   const image = getProductImage(product)
-  const whatsappUrl = productEnquiryUrl(product.name, getProductShareUrl(productPath(product)))
+  const whatsappUrl = useProductEnquiryUrl(
+    product.name,
+    getProductShareUrl(productPath(product)),
+    !isProductOrderable(product),
+  )
 
   return (
     <motion.article
@@ -50,13 +55,21 @@ function RailCard({ product }: { product: Product }) {
           />
           <div className="absolute inset-0 bg-linear-to-t from-canvas/90 via-transparent to-transparent opacity-80" />
           <span className="label-caps absolute left-3 top-3 border border-gold/40 bg-canvas/60 px-2 py-1 text-[10px] text-gold backdrop-blur-sm">
-            MOQ {product.moq}
+            {formatMinOrderLabel(product)}
           </span>
           <a
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              trackWhatsAppEnquiry({
+                source: 'product',
+                databaseKey: product.databaseKey,
+                productId: product.productId,
+                productName: product.name,
+              })
+            }}
             className="label-caps absolute bottom-3 left-3 right-3 border border-[#25D366]/60 bg-[#25D366]/90 py-2.5 text-center text-[10px] text-white opacity-0 transition-opacity group-hover:opacity-100"
           >
             Quick enquiry

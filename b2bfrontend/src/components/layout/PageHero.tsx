@@ -10,9 +10,15 @@ interface PageHeroProps {
 
 export function PageHero({ title, subtitle, breadcrumb }: PageHeroProps) {
   return (
-    <section className="relative overflow-hidden border-b border-outline/30 bg-canvas-warm">
-      <div className="absolute -right-20 top-0 h-64 w-64 rounded-full bg-brand/10 blur-3xl" />
-      <div className="mx-auto max-w-7xl page-x py-12 md:py-20">
+    <section className="relative overflow-hidden border-b border-brand/15 bg-brand-soft">
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 70% 90% at 100% 0%, color-mix(in srgb, var(--color-brand) 22%, transparent), transparent 55%), linear-gradient(180deg, color-mix(in srgb, var(--color-brand) 8%, #fff) 0%, var(--color-brand-soft) 100%)',
+        }}
+      />
+      <div className="relative mx-auto max-w-7xl page-x py-12 md:py-20">
         {breadcrumb && (
           <FadeIn>
             <nav className="mb-6 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
@@ -20,7 +26,7 @@ export function PageHero({ title, subtitle, breadcrumb }: PageHeroProps) {
                 <span key={item.label} className="flex items-center gap-2">
                   {i > 0 && <span className="text-ink-faint">/</span>}
                   {item.href ? (
-                    <Link to={item.href} className="hover:text-brand">
+                    <Link to={item.href} className="hover:text-brand-dark">
                       {item.label}
                     </Link>
                   ) : (

@@ -5,6 +5,8 @@ interface CatalogToolbarProps {
   total: number
   filtered: number
   activeFilters: number
+  search: string
+  onSearchChange: (value: string) => void
   sort: SortOption
   onSortChange: (sort: SortOption) => void
   onOpenFilters: () => void
@@ -14,6 +16,8 @@ export function CatalogToolbar({
   total,
   filtered,
   activeFilters,
+  search,
+  onSearchChange,
   sort,
   onSortChange,
   onOpenFilters,
@@ -28,6 +32,18 @@ export function CatalogToolbar({
       </div>
 
       <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
+        <label htmlFor="catalog-search" className="sr-only">
+          Search products
+        </label>
+        <input
+          id="catalog-search"
+          type="search"
+          value={search}
+          onChange={(event) => onSearchChange(event.target.value)}
+          placeholder="Search name or SKU"
+          className="w-full min-w-0 flex-1 rounded-full border border-ink/10 bg-surface px-4 py-2.5 text-sm text-ink outline-none transition placeholder:text-ink-faint focus:border-brand focus:ring-2 focus:ring-brand/15 sm:min-w-[14rem] sm:flex-none"
+        />
+
         <button
           type="button"
           onClick={onOpenFilters}
@@ -83,13 +99,22 @@ export function ActiveFilterChips({ state, defaults, meta, onChange, onReset }: 
     })
   }
 
-  state.moq.forEach((moq) => {
-    chips.push({
-      key: `moq-${moq}`,
-      label: `MOQ ${moq}`,
-      onRemove: () => onChange({ ...state, moq: state.moq.filter((m) => m !== moq) }),
+  if (state.search.trim()) {
+    chips.unshift({
+      key: 'search',
+      label: `“${state.search.trim()}”`,
+      onRemove: () => onChange({ ...state, search: '' }),
     })
-  })
+  }
+
+  // MOQ chips disabled — restore with MOQ filter if needed.
+  // state.moq.forEach((moq) => {
+  //   chips.push({
+  //     key: `moq-${moq}`,
+  //     label: `MOQ ${moq}`,
+  //     onRemove: () => onChange({ ...state, moq: state.moq.filter((m) => m !== moq) }),
+  //   })
+  // })
 
   state.subcategories.forEach((sub) => {
     const label = meta.subcategoryOptions.find((o) => o.value === sub)?.label ?? sub

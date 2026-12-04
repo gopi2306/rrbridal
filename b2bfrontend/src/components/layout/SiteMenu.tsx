@@ -1,13 +1,14 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion, type Variants } from 'framer-motion'
-import site from '@/data/site'
+import { useSiteContent } from '@/context/SiteContentContext'
 import { categories } from '@/lib/data'
-import { generalEnquiryUrl } from '@/lib/whatsapp'
+import { useGeneralEnquiryUrl } from '@/lib/whatsapp'
 import { useShop } from '@/context/ShopContext'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useCatalog } from '@/context/CatalogContext'
+import { useAccess } from '@/context/AccessContext'
 
 interface SiteMenuProps {
   open: boolean
@@ -17,6 +18,8 @@ interface SiteMenuProps {
 const PAGE_LINKS = [
   { to: '/', label: 'Home', hint: 'Start here' },
   { to: '/about', label: 'About', hint: 'Our wholesale story' },
+  { to: '/enquiries', label: 'My Enquiries', hint: 'Quotes & offers progress' },
+  { to: '/orders', label: 'My Orders', hint: 'Track fulfillment & receipts' },
   { to: '/premium', label: 'Bridal', hint: 'Premium & occasion' },
   { to: '/contact', label: 'Contact', hint: 'Trade enquiries' },
 ] as const
@@ -132,16 +135,6 @@ function UserIcon() {
   )
 }
 
-function UserPlusIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M19 8v6M22 11h-6" />
-    </svg>
-  )
-}
-
 function WhatsAppIcon() {
   return (
     <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" className="text-[#25D366]" aria-hidden>
@@ -153,8 +146,11 @@ function WhatsAppIcon() {
 
 export function SiteMenu({ open, onClose }: SiteMenuProps) {
   const reduced = usePrefersReducedMotion()
-  const { profile, clearProfile, cartCount, wishlistCount } = useShop()
+  const { profile, cartCount, wishlistCount } = useShop()
+  const { session } = useAccess()
+  const { branding } = useSiteContent()
   const { categories: liveCategories } = useCatalog()
+  const whatsappUrl = useGeneralEnquiryUrl()
   const collectionCategories = liveCategories.length > 0
     ? liveCategories.map((category, index) => {
         const staticCategory = categories.find((item) => item.id === category.key)
@@ -206,7 +202,7 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
             <div className="mx-auto flex max-w-container-max items-center gap-3">
               <div className="min-w-0 flex-1">
                 <p className="label-caps text-brand">Menu</p>
-                <p className="truncate text-xs text-ink-muted">{site.name}</p>
+                <p className="truncate text-xs text-ink-muted">{branding.name}</p>
               </div>
 
               <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-outline/60 bg-surface p-0.5">
@@ -216,29 +212,18 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
                 <MenuIconBtn to="/wishlist" onClick={onClose} label={wishLabel} count={wishlistCount}>
                   <HeartIcon />
                 </MenuIconBtn>
-                {profile ? (
-                  <MenuIconBtn
-                    label="Clear retailer profile"
-                    onClick={() => {
-                      clearProfile()
-                      onClose()
-                    }}
-                  >
+                {session?.authenticated ? (
+                  <MenuIconBtn to="/profile" onClick={onClose} label="Account profile">
                     <UserIcon />
                   </MenuIconBtn>
-                ) : (
-                  <>
-                    <MenuIconBtn to="/login" onClick={onClose} label="Retailer account">
-                      <UserIcon />
-                    </MenuIconBtn>
-                    <MenuIconBtn to="/register" onClick={onClose} label="Create retailer profile">
-                      <UserPlusIcon />
-                    </MenuIconBtn>
-                  </>
-                )}
+                ) : profile ? (
+                  <MenuIconBtn to="/profile" onClick={onClose} label="Retailer profile">
+                    <UserIcon />
+                  </MenuIconBtn>
+                ) : null}
                 <span className="mx-0.5 h-5 w-px bg-outline/60" aria-hidden />
                 <MenuIconBtn
-                  href={generalEnquiryUrl()}
+                  href={whatsappUrl}
                   onClick={onClose}
                   label="WhatsApp"
                   external
@@ -340,7 +325,7 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
 
             <div className="mt-auto shrink-0 border-t border-outline/30 px-margin-mobile py-3 md:px-margin-desktop">
               <p className="mx-auto max-w-container-max text-center text-[11px] text-ink-faint">
-                {site.locationNote} · {site.tagline}
+                {branding.locationNote} · {branding.tagline}
               </p>
             </div>
           </div>

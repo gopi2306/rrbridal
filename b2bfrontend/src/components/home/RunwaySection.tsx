@@ -1,13 +1,15 @@
 import { Link } from 'react-router-dom'
 import { FadeIn } from '@/components/ui/FadeIn'
-import { getBridalImage } from '@/lib/images'
+import { useSiteContent } from '@/context/SiteContentContext'
+import { mediaSrc } from '@/lib/media'
 
 export function RunwaySection() {
+  const { premium } = useSiteContent()
   return (
     <section className="relative my-20 w-full md:my-32">
       <FadeIn className="relative h-[55vh] min-h-[360px] md:h-[75vh]">
         <img
-          src={getBridalImage()}
+          src={mediaSrc(premium.imageUrl)}
           alt="Premium and bridal wholesale collection"
           loading="lazy"
           className="h-full w-full object-cover"
