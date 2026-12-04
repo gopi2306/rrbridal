@@ -70,6 +70,19 @@ public partial class BillingViewModel : ObservableObject
     [ObservableProperty] private string _salesmanId = "";
     [ObservableProperty] private SalesmanRecord? _selectedSalesman;
     [ObservableProperty] private string _customerPhone = "";
+    [ObservableProperty] private string _customerGstin = "";
+    [ObservableProperty] private bool _isGstinLookupBusy;
+
+    public bool ShowGstinLookup => _services.GstinLookup.IsEnabled;
+
+    public bool ShowHoldBills => _services.PosBillingSettings.Current.EnableHoldBills;
+
+    private GstinLookupDetails? _lastGstinLookup;
+    private string _lastLookedUpGstin = "";
+
+    public ObservableCollection<CustomerMatch> CustomerNameSuggestions { get; } = new();
+
+    [ObservableProperty] private bool _isCustomerNameSuggestionsOpen;
 
     [ObservableProperty] private bool _holdBills;
     [ObservableProperty] private bool _doorDelivery;
@@ -157,6 +170,10 @@ public partial class BillingViewModel : ObservableObject
     private bool _suppressDiscountTextSync;
     private bool _suppressPhoneAutoSearch;
     private bool _suppressCustomerFieldSync;
+    private bool _suppressNameSuggestions;
+    private CustomerMatch? _loadedCustomer;
+    private string _loadedCustomerGstin = "";
+    private CancellationTokenSource? _nameSuggestCts;
     private bool _phoneCaptureInProgress;
     private string _lastCommittedPhoneNorm = "";
     private bool _phoneWasComplete;
@@ -169,6 +186,7 @@ public partial class BillingViewModel : ObservableObject
     private bool _roundOffUserEdited;
     private bool _isComputingTotals;
     private bool _alterationGstIncluded;
+    private BillPriceGstMode _priceGstMode = BillPriceGstMode.WithGst;
     private string? _activeHoldNo;
     private string? _sourceQuotationNo;
     private BillTotals _lastBillTotals = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -195,7 +213,9 @@ public partial class BillingViewModel : ObservableObject
         _services = services;
         _customerLookup = new CustomerLookupService(services.LocalDb, services.CentralApi, services.CentralMode);
         _customerRegistration = new CustomerRegistrationService(services.LocalDb, services.CentralApi, services.StoreContext, services.CentralMode);
-        _customerCodeGenerator = new CustomerCodeGenerator(services.LocalDb);
+        _customerCodeGenerator = new CustomerCodeGenerator(
+            services.LocalDb,
+            () => services.CentralMode.IsOnlineMode);
         _salesmanService = new SalesmanService(services.LocalDb, services.CentralApi, services.StoreContext, services.CentralMode);
         var promoRepo = services.PromotionSchemes;
         _promotionEngine = new PromotionEngine(promoRepo);
@@ -207,6 +227,23 @@ public partial class BillingViewModel : ObservableObject
         EnsureEntryRow();
         RecalculateTotals();
         NotifyPostBillCanExecute();
+        _services.PosBillingSettings.Changed += OnPosBillingSettingsChanged;
+    }
+
+    private void OnPosBillingSettingsChanged()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess())
+            RefreshBillingSettingsUi();
+        else
+            dispatcher.BeginInvoke(RefreshBillingSettingsUi);
+    }
+
+    private void RefreshBillingSettingsUi()
+    {
+        OnPropertyChanged(nameof(ShowGstinLookup));
+        OnPropertyChanged(nameof(ShowHoldBills));
+        SearchCustomerGstinCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>View focuses the trailing entry row Product code cell.</summary>
@@ -292,7 +329,7 @@ public partial class BillingViewModel : ObservableObject
         _sourceQuotationNo = null;
         HoldNo = "";
         DraftLabel = "DRAFT";
-        BillDateDisplay = DateTime.Now.ToString("dd-MMM-yyyy", CultureInfo.InvariantCulture).ToUpperInvariant();
+        BillDateDisplay = HeldBillResume.BillDateForResume(DateTime.Now);
         BillNo = "—";
     }
 
@@ -305,7 +342,12 @@ public partial class BillingViewModel : ObservableObject
         }
         catch
         {
-            BillNo = $"{DateTime.Now:yyyyMMdd}-{_services.StoreContext.PosCounter}-0000";
+            var store = _services.StoreContext;
+            BillNo = BillNumberPattern.Format(
+                _services.BillNumberGenerator.CurrentConfig,
+                store.StoreId,
+                store.PosCounter.ToString(),
+                0);
         }
     }
 
@@ -358,7 +400,9 @@ public partial class BillingViewModel : ObservableObject
     }
 
     private static decimal LineOriginalInclusive(BillingLineItem line) =>
-        line.OriginalInclusiveAmount > 0 ? line.OriginalInclusiveAmount : line.Amount;
+        line.PricesExcludeGst
+            ? line.Amount
+            : (line.OriginalInclusiveAmount > 0 ? line.OriginalInclusiveAmount : line.Amount);
 
     private List<(BillingLineItem Line, decimal OriginalInclusive)> BuildDiscountSnapshots() =>
         Lines
@@ -606,8 +650,19 @@ public partial class BillingViewModel : ObservableObject
 
     private void RefreshAlterationGstIncludedFromSettings()
     {
+        RefreshBillingGstSettingsFromSettings();
+    }
+
+    private void RefreshBillingGstSettingsFromSettings()
+    {
         _services.PosBillingSettings.Load();
         _alterationGstIncluded = _services.PosBillingSettings.Current.AlterationGstIncluded;
+        _priceGstMode = _services.PosBillingSettings.Current.PriceGstMode;
+        var exclude = _priceGstMode == BillPriceGstMode.WithoutGst;
+
+        // Keep Rate unchanged when mode flips; only tax math changes (inclusive reverse-split vs forward add-on).
+        foreach (var line in Lines.Where(l => !l.IsEntryRow))
+            line.PricesExcludeGst = exclude;
     }
 
     private void ApplyAlterationToTotals(
@@ -817,7 +872,7 @@ public partial class BillingViewModel : ObservableObject
         CgstTotalFormatted = MoneyMath.FormatRupee(_lastBillTotals.Cgst);
         SgstTotalFormatted = MoneyMath.FormatRupee(_lastBillTotals.Sgst);
         IgstTotalFormatted = MoneyMath.FormatRupee(_lastBillTotals.Igst);
-        GrossTotalFormatted = MoneyMath.FormatRupee(_lastBillTotals.OriginalInclusiveTotal);
+        GrossTotalFormatted = MoneyMath.FormatRupee(_lastBillTotals.GrandBeforeRound);
         ItemDiscountFormatted = MoneyMath.FormatRupee(_lastBillTotals.ItemDiscount);
         CashDiscAmountFormatted = MoneyMath.FormatRupee(_lastBillTotals.CashDiscount);
         SchemeDiscountFormatted = MoneyMath.FormatRupee(_lastBillTotals.SchemeLineDiscount + _lastBillTotals.SchemeBillDiscount);
@@ -1019,16 +1074,38 @@ public partial class BillingViewModel : ObservableObject
 
     public void ApplyCustomerRegistration(CustomerRegistrationResult result)
     {
+        _suppressCustomerFieldSync = true;
         _suppressPhoneAutoSearch = true;
+        _suppressNameSuggestions = true;
         try
         {
             CustomerCode = result.BillingCustomerCode;
             CustomerName = result.CustomerName;
             CustomerPhone = result.CustomerPhone;
+            CustomerGstin = result.Gstin ?? "";
+            _loadedCustomerGstin = CustomerGstin;
+            _loadedCustomer = new CustomerMatch
+            {
+                Source = string.IsNullOrWhiteSpace(result.CentralCustomerId) ? "Local" : "Central",
+                Id = result.CentralCustomerId ?? result.LocalMongoId ?? "",
+                LocalMongoId = result.LocalMongoId ?? "",
+                Code = result.BillingCustomerCode,
+                Name = result.CustomerName,
+                Phone = result.CustomerPhone,
+                Gstin = result.Gstin ?? "",
+                State = result.State ?? "",
+                DoorNo = result.DoorNo,
+                Street = result.Street,
+                FullAddress = result.FullAddress,
+            };
+            ApplyInterStateFromCustomerState(result.State);
+            CloseNameSuggestions();
         }
         finally
         {
             _suppressPhoneAutoSearch = false;
+            _suppressNameSuggestions = false;
+            _suppressCustomerFieldSync = false;
         }
         _ = RefreshCustomerCreditAsync();
         NotifyPostBillCanExecute();
@@ -1036,40 +1113,65 @@ public partial class BillingViewModel : ObservableObject
 
     public void ApplyCustomerMatch(CustomerMatch match)
     {
+        _suppressCustomerFieldSync = true;
         _suppressPhoneAutoSearch = true;
+        _suppressNameSuggestions = true;
         try
         {
+            _loadedCustomer = match;
             CustomerCode = !string.IsNullOrWhiteSpace(match.Code) ? match.Code : match.Id;
             CustomerName = match.Name;
             CustomerPhone = match.Phone;
+            CustomerGstin = match.Gstin ?? "";
+            _loadedCustomerGstin = CustomerGstin;
+            ApplyInterStateFromCustomerState(match.State);
+            CloseNameSuggestions();
         }
         finally
         {
             _suppressPhoneAutoSearch = false;
+            _suppressNameSuggestions = false;
+            _suppressCustomerFieldSync = false;
         }
         _ = RefreshCustomerCreditAsync();
         NotifyPostBillCanExecute();
     }
 
-    /** Clears customer code, name, and phone from the bill (e.g. user deleted phone or name). */
+    /// <summary>
+    /// CGST+SGST when the customer state matches the store default; IGST otherwise.
+    /// Blank customer state is treated as same-state. The Inter-state checkbox remains a manual override afterward.
+    /// </summary>
+    private void ApplyInterStateFromCustomerState(string? customerState) =>
+        IsInterState = IndianStates.IsInterState(_services.DefaultStateName, customerState);
+
+    /** Clears customer code, name, phone, and GSTIN from the bill (explicit reset only). */
     private void ClearCustomerProfile()
     {
         _suppressCustomerFieldSync = true;
         _suppressPhoneAutoSearch = true;
+        _suppressNameSuggestions = true;
         try
         {
             CustomerCode = "";
             CustomerName = "";
             CustomerPhone = "";
+            CustomerGstin = "";
+            _loadedCustomer = null;
+            _loadedCustomerGstin = "";
+            _lastGstinLookup = null;
+            _lastLookedUpGstin = "";
+            CloseNameSuggestions();
             _lastCommittedPhoneNorm = "";
             _phoneWasComplete = false;
             IsPhoneComplete = false;
             IsPhoneIncompleteHighlight = false;
+            CloseNameSuggestions();
         }
         finally
         {
             _suppressPhoneAutoSearch = false;
             _suppressCustomerFieldSync = false;
+            _suppressNameSuggestions = false;
         }
         ClearCreditSelection();
         AvailableCreditNotes.Clear();
@@ -1078,25 +1180,313 @@ public partial class BillingViewModel : ObservableObject
         NotifyPostBillCanExecute();
     }
 
-    private bool HasLoadedCustomerOnBill() =>
-        !string.IsNullOrWhiteSpace(CustomerCode)
-        || !string.IsNullOrWhiteSpace(CustomerName)
-        || !string.IsNullOrWhiteSpace(CustomerPhone);
+    /// <summary>
+    /// Detaches the saved customer (code, credit notes, GSTIN tracking) while keeping
+    /// whatever the cashier typed in name, phone and GSTIN.
+    /// </summary>
+    private void UnlinkLoadedCustomer()
+    {
+        if (_loadedCustomer == null)
+            return;
+
+        _suppressCustomerFieldSync = true;
+        try
+        {
+            _loadedCustomer = null;
+            _loadedCustomerGstin = "";
+            _lastGstinLookup = null;
+            _lastLookedUpGstin = "";
+            _lastCommittedPhoneNorm = "";
+            CustomerCode = "";
+        }
+        finally
+        {
+            _suppressCustomerFieldSync = false;
+        }
+        ClearCreditSelection();
+        AvailableCreditNotes.Clear();
+        HasAvailableCredit = false;
+        RecalculateTotals();
+    }
 
     partial void OnCustomerNameChanged(string value)
     {
-        if (!_suppressCustomerFieldSync && string.IsNullOrWhiteSpace(value) && HasLoadedCustomerOnBill())
-            ClearCustomerProfile();
-        else
-            NotifyPostBillCanExecute();
+        if (!_suppressCustomerFieldSync && string.IsNullOrWhiteSpace(value))
+            UnlinkLoadedCustomer();
+        NotifyPostBillCanExecute();
+
+        if (!_suppressNameSuggestions && !_suppressCustomerFieldSync)
+            _ = RefreshCustomerNameSuggestionsAsync(value);
     }
+
+    private void CloseNameSuggestions()
+    {
+        CustomerNameSuggestions.Clear();
+        IsCustomerNameSuggestionsOpen = false;
+        _nameSuggestCts?.Cancel();
+    }
+
+    private async Task RefreshCustomerNameSuggestionsAsync(string? raw)
+    {
+        var query = (raw ?? "").Trim();
+        if (query.Length < 2 || PhoneMatchHelper.IsPhoneLikeQuery(query))
+        {
+            CloseNameSuggestions();
+            return;
+        }
+
+        _nameSuggestCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _nameSuggestCts = cts;
+        try
+        {
+            await Task.Delay(280, cts.Token);
+            var results = await _customerLookup.SearchAsync(query, cts.Token);
+            if (cts.IsCancellationRequested)
+                return;
+
+            CustomerNameSuggestions.Clear();
+            foreach (var match in results
+                         .Where(r => !string.IsNullOrWhiteSpace(r.Name))
+                         .Take(12))
+                CustomerNameSuggestions.Add(match);
+
+            IsCustomerNameSuggestionsOpen = CustomerNameSuggestions.Count > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            // Debounced / superseded.
+        }
+        catch
+        {
+            CloseNameSuggestions();
+        }
+    }
+
+    [RelayCommand]
+    private void SelectCustomerNameSuggestion(CustomerMatch? match)
+    {
+        if (match == null)
+            return;
+        ApplyCustomerMatch(match);
+        _lastCommittedPhoneNorm = PhoneMatchHelper.NormalizePhone(match.Phone);
+    }
+
+    /// <summary>Saves GSTIN entered on the bill back to the linked customer profile when it changed.</summary>
+    public async Task PersistCustomerGstinIfNeededAsync()
+    {
+        if (_loadedCustomer == null)
+            return;
+
+        var gstin = (CustomerGstin ?? "").Trim().ToUpperInvariant();
+        if (string.Equals(gstin, (_loadedCustomerGstin ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+            return;
+
+        try
+        {
+            var result = await _customerRegistration.UpdateGstinFromMatchAsync(_loadedCustomer, gstin);
+            ApplyPersistedCustomer(result, gstin, _loadedCustomer);
+        }
+        catch (Exception ex)
+        {
+            AppDialog.Show(
+                $"Could not save customer GSTIN: {ex.Message}",
+                "RR Bridal Billing",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
+    public async Task OnCustomerGstinLostFocusAsync()
+    {
+        await LookupCustomerGstinAsync(overwrite: false, showErrors: false);
+        await PersistCustomerGstinIfNeededAsync();
+    }
+
+    private bool CanSearchCustomerGstin() => ShowGstinLookup && !IsGstinLookupBusy;
+
+    [RelayCommand(CanExecute = nameof(CanSearchCustomerGstin))]
+    private async Task SearchCustomerGstin()
+    {
+        await LookupCustomerGstinAsync(overwrite: true, showErrors: true);
+        await PersistCustomerGstinIfNeededAsync();
+    }
+
+    partial void OnIsGstinLookupBusyChanged(bool value) => SearchCustomerGstinCommand.NotifyCanExecuteChanged();
+
+    private async Task LookupCustomerGstinAsync(bool overwrite, bool showErrors)
+    {
+        if (!_services.GstinLookup.IsEnabled)
+            return;
+
+        var gstin = GstinLookupMapper.Normalize(CustomerGstin);
+        if (!showErrors && !GstinLookupMapper.IsValidGstin(gstin))
+            return;
+        if (!showErrors
+            && string.Equals(gstin, _lastLookedUpGstin, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        IsGstinLookupBusy = true;
+        try
+        {
+            var (data, error) = await _services.GstinLookup.LookupAsync(gstin);
+            if (data == null)
+            {
+                if (showErrors)
+                {
+                    AppDialog.Show(
+                        error ?? "GSTIN not found.",
+                        "GST lookup",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+                return;
+            }
+
+            ApplyGstinLookupToBill(data);
+            _lastGstinLookup = data;
+            _lastLookedUpGstin = GstinLookupMapper.Normalize(data.Gstin);
+            CustomerGstin = _lastLookedUpGstin;
+
+            if (_loadedCustomer != null)
+                await PersistLoadedCustomerFromLookupAsync(data, overwrite);
+
+            if (showErrors && !data.IsActive)
+            {
+                AppDialog.Show(
+                    GstinLookupMapper.StatusMessage(data),
+                    "GST lookup",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+        }
+        finally
+        {
+            IsGstinLookupBusy = false;
+        }
+    }
+
+    private void ApplyGstinLookupToBill(GstinLookupDetails data)
+    {
+        var applied = GstinLookupMapper.Apply(
+            data,
+            new GstinLookupFieldSet { Name = CustomerName },
+            GstinLookupApplyMode.FillEmpty);
+        CustomerName = applied.Name;
+    }
+
+    private async Task PersistLoadedCustomerFromLookupAsync(GstinLookupDetails data, bool overwrite)
+    {
+        if (_loadedCustomer == null)
+            return;
+
+        var mode = overwrite ? GstinLookupApplyMode.OverwriteAddress : GstinLookupApplyMode.FillEmpty;
+        var applied = GstinLookupMapper.Apply(
+            data,
+            new GstinLookupFieldSet
+            {
+                Name = string.IsNullOrWhiteSpace(CustomerName) ? _loadedCustomer.Name : CustomerName,
+                DoorNo = _loadedCustomer.DoorNo,
+                Street = _loadedCustomer.Street,
+                FullAddress = _loadedCustomer.FullAddress,
+                City = _loadedCustomer.City,
+                State = _loadedCustomer.State,
+                Pincode = _loadedCustomer.Pincode,
+            },
+            mode);
+
+        var match = new CustomerMatch
+        {
+            Source = _loadedCustomer.Source,
+            Id = _loadedCustomer.Id,
+            LocalMongoId = _loadedCustomer.LocalMongoId,
+            Code = _loadedCustomer.Code,
+            Name = applied.Name,
+            Phone = _loadedCustomer.Phone,
+            Email = _loadedCustomer.Email,
+            Gstin = GstinLookupMapper.Normalize(data.Gstin),
+            DoorNo = applied.DoorNo,
+            Street = applied.Street,
+            FullAddress = applied.FullAddress,
+            Place = _loadedCustomer.Place,
+            City = applied.City,
+            State = applied.State,
+            Pincode = applied.Pincode,
+            IsCreditCustomer = _loadedCustomer.IsCreditCustomer,
+        };
+
+        try
+        {
+            var result = await _customerRegistration.UpdateGstinFromMatchAsync(match, match.Gstin);
+            ApplyPersistedCustomer(result, match.Gstin, match);
+        }
+        catch (Exception ex)
+        {
+            AppDialog.Show(
+                $"Could not save customer GST details: {ex.Message}",
+                "RR Bridal Billing",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
+    private void ApplyPersistedCustomer(CustomerRegistrationResult result, string gstin, CustomerMatch previous)
+    {
+        CustomerGstin = result.Gstin ?? gstin;
+        _loadedCustomerGstin = CustomerGstin;
+        if (string.IsNullOrWhiteSpace(CustomerName))
+            CustomerName = result.CustomerName;
+        _loadedCustomer = new CustomerMatch
+        {
+            Source = previous.Source,
+            Id = result.CentralCustomerId ?? previous.Id,
+            LocalMongoId = !string.IsNullOrWhiteSpace(result.LocalMongoId)
+                ? result.LocalMongoId
+                : previous.LocalMongoId,
+            Code = result.BillingCustomerCode,
+            Name = result.CustomerName,
+            Phone = result.CustomerPhone,
+            Gstin = CustomerGstin,
+            Email = previous.Email,
+            DoorNo = result.DoorNo,
+            Street = result.Street,
+            FullAddress = result.FullAddress,
+            Place = previous.Place,
+            City = previous.City,
+            State = previous.State,
+            Pincode = previous.Pincode,
+            IsCreditCustomer = previous.IsCreditCustomer,
+        };
+
+        if (!string.IsNullOrWhiteSpace(result.CentralSyncWarning))
+        {
+            AppDialog.Show(result.CentralSyncWarning, "RR Bridal Billing",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private CustomerQuickCaptureDialog CreateCustomerQuickCaptureDialog(
+        string initialPhone,
+        string initialName,
+        CustomerMatch? existingMatch,
+        bool isNewCustomer,
+        int exactMatchCount) =>
+        new(
+            initialPhone,
+            initialName,
+            existingMatch,
+            isNewCustomer,
+            exactMatchCount,
+            _services.GstinLookup,
+            CustomerGstin,
+            _lastGstinLookup,
+            _services.DefaultStateName);
 
     partial void OnCustomerCodeChanged(string value)
     {
-        if (!_suppressCustomerFieldSync && string.IsNullOrWhiteSpace(value) && HasLoadedCustomerOnBill())
-            ClearCustomerProfile();
-        else
-            NotifyPostBillCanExecute();
+        if (!_suppressCustomerFieldSync && string.IsNullOrWhiteSpace(value))
+            UnlinkLoadedCustomer();
+        NotifyPostBillCanExecute();
         RecalculateTotals();
     }
 
@@ -1144,16 +1534,15 @@ public partial class BillingViewModel : ObservableObject
 
     partial void OnCustomerPhoneChanged(string value)
     {
-        if (!_suppressCustomerFieldSync && string.IsNullOrWhiteSpace(value))
+        var norm = PhoneMatchHelper.NormalizePhone(value);
+        if (!_suppressCustomerFieldSync
+            && _loadedCustomer != null
+            && (string.IsNullOrWhiteSpace(value)
+                || (norm.Length >= 10 && norm != PhoneMatchHelper.NormalizePhone(_loadedCustomer.Phone))))
         {
-            if (HasLoadedCustomerOnBill())
-            {
-                ClearCustomerProfile();
-                return;
-            }
+            UnlinkLoadedCustomer();
         }
 
-        var norm = PhoneMatchHelper.NormalizePhone(value);
         if (norm != _lastCommittedPhoneNorm)
             _lastCommittedPhoneNorm = "";
 
@@ -1215,15 +1604,13 @@ public partial class BillingViewModel : ObservableObject
                 return;
             }
 
-            var dlg = new CustomerQuickCaptureDialog(
+            var dlg = CreateCustomerQuickCaptureDialog(
                 phone,
                 "",
                 existingMatch: null,
                 isNewCustomer: true,
-                exactMatchCount: 0)
-            {
-                Owner = Application.Current.MainWindow
-            };
+                exactMatchCount: 0);
+            dlg.Owner = Application.Current.MainWindow;
 
             _suppressPhoneAutoSearch = true;
             var dialogResult = dlg.ShowDialog();
@@ -1232,16 +1619,8 @@ public partial class BillingViewModel : ObservableObject
             if (dialogResult != true || !dlg.Saved)
                 return;
 
-            var name = dlg.CustomerName.Trim();
-            var mobile = dlg.MobileNo.Trim();
-
             var code = await _customerCodeGenerator.NextAsync();
-            var reg = await _customerRegistration.RegisterAsync(new CustomerRegistrationPayload
-            {
-                CustomerCode = code,
-                CustomerName = name,
-                Mobile = mobile,
-            });
+            var reg = await _customerRegistration.RegisterAsync(dlg.ToPayload(code));
 
             ApplyCustomerRegistration(reg);
 
@@ -1251,7 +1630,7 @@ public partial class BillingViewModel : ObservableObject
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
 
-            _lastCommittedPhoneNorm = PhoneMatchHelper.NormalizePhone(mobile);
+            _lastCommittedPhoneNorm = PhoneMatchHelper.NormalizePhone(dlg.MobileNo);
         }
         finally
         {
@@ -1297,25 +1676,66 @@ public partial class BillingViewModel : ObservableObject
         await ShowCustomerSearchDialogAsync(query);
     }
 
-    private Task ShowCustomerSearchDialogAsync(string query)
+    private async Task ShowCustomerSearchDialogAsync(string query)
     {
-        var dlg = new CustomerSearchDialog(query, _customerLookup)
+        while (true)
         {
-            Owner = Application.Current.MainWindow
-        };
-        var result = dlg.ShowDialog();
+            var dlg = new CustomerSearchDialog(query, _customerLookup)
+            {
+                Owner = Application.Current.MainWindow
+            };
+            var result = dlg.ShowDialog();
 
-        if (result == true && dlg.SelectedCustomer != null)
-        {
-            ApplyCustomerMatch(dlg.SelectedCustomer);
-            _lastCommittedPhoneNorm = PhoneMatchHelper.NormalizePhone(dlg.SelectedCustomer.Phone);
+            if (result == true && dlg.SelectedCustomer != null)
+            {
+                ApplyCustomerMatch(dlg.SelectedCustomer);
+                _lastCommittedPhoneNorm = PhoneMatchHelper.NormalizePhone(dlg.SelectedCustomer.Phone);
+                return;
+            }
+
+            if (!dlg.WantsNewRegistration)
+                return;
+
+            var initialPhone = PhoneMatchHelper.IsPhoneLikeQuery(query) ? query.Trim() : "";
+            var initialName = PhoneMatchHelper.IsPhoneLikeQuery(query) ? "" : query.Trim();
+            var saved = await OpenNewCustomerQuickCaptureFromSearchAsync(initialPhone, initialName);
+            if (saved)
+                return;
+
+            query = initialPhone.Length > 0 ? initialPhone : initialName;
         }
-        else if (dlg.WantsNewRegistration)
+    }
+
+    private async Task<bool> OpenNewCustomerQuickCaptureFromSearchAsync(string initialPhone, string initialName)
+    {
+        var dlg = CreateCustomerQuickCaptureDialog(
+            initialPhone,
+            initialName,
+            existingMatch: null,
+            isNewCustomer: true,
+            exactMatchCount: 0);
+        dlg.Owner = Application.Current.MainWindow;
+
+        _suppressPhoneAutoSearch = true;
+        var dialogResult = dlg.ShowDialog();
+        _suppressPhoneAutoSearch = false;
+
+        if (dialogResult != true || !dlg.Saved)
+            return false;
+
+        var code = await _customerCodeGenerator.NextAsync();
+        var reg = await _customerRegistration.RegisterAsync(dlg.ToPayload(code));
+
+        ApplyCustomerRegistration(reg);
+        _lastCommittedPhoneNorm = PhoneMatchHelper.NormalizePhone(dlg.MobileNo);
+
+        if (!string.IsNullOrWhiteSpace(reg.CentralSyncWarning))
         {
-            NavigateToCustomerRegistration?.Invoke();
+            AppDialog.Show(reg.CentralSyncWarning, "RR Bridal Billing",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
-        return Task.CompletedTask;
+        return true;
     }
 
     [RelayCommand]
@@ -1433,7 +1853,7 @@ public partial class BillingViewModel : ObservableObject
             entry.ProductCode = "";
     }
 
-    private static void FillLineFromCatalog(BillingLineItem line, CatalogProduct p, decimal qty)
+    private void FillLineFromCatalog(BillingLineItem line, CatalogProduct p, decimal qty)
     {
         line.IsEntryRow = false;
         line.CentralProductId = p.CentralId ?? "";
@@ -1443,9 +1863,11 @@ public partial class BillingViewModel : ObservableObject
         line.Qty = qty;
         line.CostPrice = p.CostPrice ?? 0;
         line.MarginPercent = p.MarginPercent ?? 0;
+        line.PricesExcludeGst = _priceGstMode == BillPriceGstMode.WithoutGst;
+        line.TaxPercent = p.SuggestedTaxPercent;
+        // Both modes use catalog selling price as Rate. Without GST: Rate is taxable base; GST added on top.
         line.Rate = p.SuggestedRate;
         line.Mrp = p.Mrp ?? 0;
-        line.TaxPercent = p.SuggestedTaxPercent;
         line.CategoryId = p.CategoryId ?? "";
         line.BrandId = p.BrandId ?? "";
         line.OfferGroupId = p.OfferGroupId ?? "";
@@ -1490,8 +1912,15 @@ public partial class BillingViewModel : ObservableObject
         if (line.IsEntryRow || line.Qty <= 0 || line.Rate <= 0) return;
         if (line.CostPrice <= 0 || line.MarginPercent <= 0) return;
 
+        // Margin floor vs what the customer pays per unit (Rate+GST when Without GST).
+        var rateForMargin = line.Qty > 0
+            ? MoneyMath.RoundAmount(line.RevisedInclusiveAmount / line.Qty)
+            : line.Rate;
+        if (rateForMargin <= 0)
+            rateForMargin = line.Rate;
+
         var label = string.IsNullOrWhiteSpace(line.ProductCode) ? line.Description : line.ProductCode;
-        if (!MarginGatekeeper.TryBuildWarning(label, line.Rate, line.CostPrice, line.MarginPercent, out var message))
+        if (!MarginGatekeeper.TryBuildWarning(label, rateForMargin, line.CostPrice, line.MarginPercent, out var message))
             return;
 
         AppDialog.Show(
@@ -1654,6 +2083,8 @@ public partial class BillingViewModel : ObservableObject
             return;
         }
 
+        await PersistCustomerGstinIfNeededAsync();
+
         if (_services.StoreMongoOptions.RequireReady
             && !_services.CentralMode.IsOnlineMode
             && !_services.MongoHealth.IsOnline)
@@ -1758,6 +2189,15 @@ public partial class BillingViewModel : ObservableObject
             return;
 
         await AssignBillNumberAsync();
+        if (!_services.BillNumberGenerator.Matches(BillNo))
+        {
+            AppDialog.Show(
+                "This bill number does not match the configured bill number pattern.",
+                "RR Bridal Billing",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
 
         PaymentOutcome paymentOutcome;
         if (OnlineCodOrder && totals.Payable > 0)
@@ -1797,7 +2237,10 @@ public partial class BillingViewModel : ObservableObject
                 creditBillingMinAdvancePercent: settings.CreditBillingMinimumAdvancePercent,
                 creditBillingMinAdvanceAmount: settings.CreditBillingMinimumAdvanceAmount,
                 creditBillingAllowZeroAdvance: settings.CreditBillingAllowZeroAdvance,
-                creditBillingMaxBalancePerBill: settings.CreditBillingMaxBalancePerBill);
+                creditBillingMaxBalancePerBill: settings.CreditBillingMaxBalancePerBill,
+                enableCardCharge: settings.EnableCardCharge,
+                cardChargePercent: settings.CardChargePercent,
+                cardChargeFlatAmount: settings.CardChargeFlatAmount);
             await paymentVm.InitializeAsync();
             var paymentDlg = new PaymentDialog(paymentVm) { Owner = Application.Current.MainWindow };
             var paymentResult = paymentDlg.ShowDialog();
@@ -1864,6 +2307,9 @@ public partial class BillingViewModel : ObservableObject
             var storeId = _services.StoreContext.StoreId;
             var deviceId = _services.StoreContext.DeviceId;
             var posCounter = _services.StoreContext.PosCounter;
+            var billingSettings = _services.PosBillingSettings.Current;
+            var cardCharge = MoneyMath.RoundDisplayAmount(Math.Max(0m, paymentOutcome.CardChargeAmount));
+            var billPayable = MoneyMath.RoundDisplayAmount(totals.Payable + cardCharge);
 
             var doc = new BsonDocument
             {
@@ -1875,6 +2321,9 @@ public partial class BillingViewModel : ObservableObject
                 { "customerCode", CustomerCode },
                 { "customerName", CustomerName },
                 { "customerPhone", CustomerPhone },
+                { "customerGstin", CustomerGstin ?? "" },
+                { "customerAddress", ResolveCustomerAddress() },
+                { "customerState", ResolveCustomerState() },
                 { "doorNo", "" },
                 { "street", "" },
                 { "fullAddress", "" },
@@ -1901,7 +2350,11 @@ public partial class BillingViewModel : ObservableObject
                 { "taxTotal", (double)totals.TaxTotal },
                 { "alterationTotal", (double)totals.AlterationTotal },
                 { "alterationGstIncluded", _alterationGstIncluded },
-                { "payable", (double)totals.Payable },
+                { "priceGstMode", _priceGstMode.ToString() },
+                { "cardCharge", (double)cardCharge },
+                { "cardChargePercent", (double)Math.Max(0m, billingSettings.CardChargePercent) },
+                { "cardChargeFlatAmount", (double)Math.Max(0m, billingSettings.CardChargeFlatAmount) },
+                { "payable", (double)billPayable },
                 { "lines", linesArr },
                 { "payments", paymentsArr },
                 { "paymentMode", paymentOutcome.Mode.ToString() },
@@ -1927,35 +2380,52 @@ public partial class BillingViewModel : ObservableObject
                 doc["onlineCod"] = new BsonDocument
                 {
                     { "status", OnlineCodDocumentReader.StatusPending },
-                    { "amount", (double)totals.Payable },
+                    { "amount", (double)billPayable },
                 };
             }
             else if (paymentOutcome.IsCreditBilling)
             {
                 doc["salesChannel"] = "store";
                 doc["paymentMode"] = PaymentMode.Credit.ToString();
-                var advance = paymentOutcome.CreditAdvanceAmount;
-                var balance = paymentOutcome.CreditBalanceDue;
+                var merchandiseAdvance = paymentOutcome.CreditAdvanceAmount;
+                var amountPaid = MoneyMath.RoundDisplayAmount(merchandiseAdvance + cardCharge);
                 var isCreditCustomer = await _customerRegistration.IsCreditCustomerAsync(CustomerCode, CustomerPhone);
                 var creditPayments = new BsonArray();
-                if (advance > 0)
+                if (amountPaid > 0)
                 {
-                    creditPayments.Add(new BsonDocument
+                    var advanceEntry = new BsonDocument
                     {
                         { "kind", "advance" },
                         { "receivedAtUtc", DateTime.UtcNow.ToString("O") },
-                        { "amount", (double)advance },
+                        { "amount", (double)amountPaid },
                         { "mode", paymentOutcome.Legs.FirstOrDefault()?.Provider.ToString() ?? "Cash" },
                         { "reference", paymentOutcome.Legs.FirstOrDefault()?.Reference ?? "" },
                         { "receivedBy", _services.UserSession?.LoggedInUser.Name ?? "" },
                         { "receiptNo", "" },
-                    });
+                    };
+                    if (paymentOutcome.Legs.Count > 1)
+                    {
+                        advanceEntry["legs"] = new BsonArray(paymentOutcome.Legs.Select(l => new BsonDocument
+                        {
+                            { "mode", l.Provider.ToString() },
+                            { "amount", (double)l.Amount },
+                            { "reference", l.Reference ?? "" },
+                        }));
+                        advanceEntry["mode"] = "Split";
+                        advanceEntry["reference"] = string.Join(", ",
+                            paymentOutcome.Legs.Select(l =>
+                                string.IsNullOrWhiteSpace(l.Reference)
+                                    ? l.Provider.ToString()
+                                    : $"{l.Provider}:{l.Reference}"));
+                    }
+
+                    creditPayments.Add(advanceEntry);
                 }
 
                 doc["creditBilling"] = CreditBillDocumentReader.BuildCreditBillingDocument(
-                    totals.Payable,
-                    advance,
-                    advance,
+                    billPayable,
+                    amountPaid,
+                    amountPaid,
                     isCreditCustomer,
                     creditPayments);
             }
@@ -2252,6 +2722,9 @@ public partial class BillingViewModel : ObservableObject
             Counter = _services.StoreContext.PosCounter,
             CustomerName = CustomerName ?? "",
             CustomerPhone = CustomerPhone ?? "",
+            CustomerGstin = CustomerGstin ?? "",
+            CustomerAddress = ResolveCustomerAddress(),
+            CustomerState = ResolveCustomerState(),
             Lines = snaps,
             SubTotal = totals.SubTotal,
             OriginalTaxTotal = totals.OriginalTaxTotal,
@@ -2295,6 +2768,8 @@ public partial class BillingViewModel : ObservableObject
 
         try
         {
+            await PersistCustomerGstinIfNeededAsync();
+
             if (string.IsNullOrEmpty(_activeHoldNo))
             {
                 _activeHoldNo = await _services.BillNumberGenerator.NextHoldAsync();
@@ -2320,7 +2795,10 @@ public partial class BillingViewModel : ObservableObject
         try
         {
             var rows = await _services.HeldBills.ListAsync();
-            var dlg = new HeldBillsDialog(rows) { Owner = Application.Current.MainWindow };
+            var dlg = new HeldBillsDialog(rows, showAllCounters: _services.StoreContext.IsPrimaryCounter)
+            {
+                Owner = Application.Current.MainWindow,
+            };
             if (dlg.ShowDialog() != true)
                 return;
 
@@ -2357,10 +2835,12 @@ public partial class BillingViewModel : ObservableObject
         DraftLabel = "HELD";
         BillNo = "—";
         var header = BillingPayloadBuilder.ReadHeader(doc);
-        BillDateDisplay = string.IsNullOrWhiteSpace(header.BillDate) ? BillDateDisplay : header.BillDate;
+        BillDateDisplay = HeldBillResume.BillDateForResume(DateTime.Now);
         CustomerCode = header.CustomerCode;
         CustomerName = header.CustomerName;
         CustomerPhone = header.CustomerPhone;
+        CustomerGstin = header.CustomerGstin;
+        _loadedCustomerGstin = header.CustomerGstin;
         ApplySalesmanFromDocument(doc);
         HoldBills = header.HoldBills;
         DoorDelivery = header.DoorDelivery;
@@ -2371,8 +2851,10 @@ public partial class BillingViewModel : ObservableObject
         ItemDiscountPercent = header.ItemDiscountPercent;
         CashDiscAmountText = MoneyMath.FormatEditableAmount(header.CashDiscAmount);
         _alterationGstIncluded = header.AlterationGstIncluded;
+        _priceGstMode = header.PriceGstMode;
 
-        foreach (var line in BillingPayloadBuilder.LoadLinesFromDocument(doc, IsInterState))
+        foreach (var line in BillingPayloadBuilder.LoadLinesFromDocument(
+                     doc, IsInterState, _priceGstMode == BillPriceGstMode.WithoutGst))
             Lines.Add(line);
 
         EnsureEntryRow();
@@ -2405,6 +2887,8 @@ public partial class BillingViewModel : ObservableObject
         CustomerCode = header.CustomerCode;
         CustomerName = header.CustomerName;
         CustomerPhone = header.CustomerPhone;
+        CustomerGstin = header.CustomerGstin;
+        _loadedCustomerGstin = header.CustomerGstin;
         ApplySalesmanFromDocument(doc);
         HoldBills = header.HoldBills;
         DoorDelivery = header.DoorDelivery;
@@ -2416,8 +2900,10 @@ public partial class BillingViewModel : ObservableObject
         ItemDiscountPercent = header.ItemDiscountPercent;
         CashDiscAmountText = MoneyMath.FormatEditableAmount(header.CashDiscAmount);
         _alterationGstIncluded = header.AlterationGstIncluded;
+        _priceGstMode = header.PriceGstMode;
 
-        foreach (var line in BillingPayloadBuilder.LoadLinesFromDocument(doc, IsInterState))
+        foreach (var line in BillingPayloadBuilder.LoadLinesFromDocument(
+                     doc, IsInterState, _priceGstMode == BillPriceGstMode.WithoutGst))
             Lines.Add(line);
 
         EnsureEntryRow();
@@ -2475,6 +2961,43 @@ public partial class BillingViewModel : ObservableObject
         return Salesman;
     }
 
+    /// <summary>Buyer address for the A4 tax invoice (from the selected customer, when one is loaded).</summary>
+    private string ResolveCustomerAddress()
+    {
+        var c = _loadedCustomer;
+        if (c == null)
+            return "";
+
+        var parts = new List<string>();
+        void Add(string? value)
+        {
+            var v = value?.Trim();
+            if (string.IsNullOrEmpty(v))
+                return;
+            // Skip pieces already contained in what we have (full address often includes city/pincode).
+            if (parts.Any(p => p.Contains(v, StringComparison.OrdinalIgnoreCase)))
+                return;
+            parts.Add(v);
+        }
+
+        if (!string.IsNullOrWhiteSpace(c.FullAddress))
+        {
+            Add(c.FullAddress);
+        }
+        else
+        {
+            Add(c.DoorNo);
+            Add(c.Street);
+        }
+
+        Add(c.Place);
+        Add(c.City);
+        Add(c.Pincode);
+        return string.Join(", ", parts);
+    }
+
+    private string ResolveCustomerState() => _loadedCustomer?.State?.Trim() ?? "";
+
     private BsonDocument BuildBillPayloadCore()
     {
         RecalculateTotals();
@@ -2490,6 +3013,9 @@ public partial class BillingViewModel : ObservableObject
             { "customerCode", CustomerCode },
             { "customerName", CustomerName },
             { "customerPhone", CustomerPhone },
+            { "customerGstin", CustomerGstin ?? "" },
+            { "customerAddress", ResolveCustomerAddress() },
+            { "customerState", ResolveCustomerState() },
             { "doorNo", "" },
             { "street", "" },
             { "fullAddress", "" },
@@ -2516,6 +3042,7 @@ public partial class BillingViewModel : ObservableObject
             { "taxTotal", (double)totals.TaxTotal },
             { "alterationTotal", (double)totals.AlterationTotal },
             { "alterationGstIncluded", _alterationGstIncluded },
+            { "priceGstMode", _priceGstMode.ToString() },
             { "payable", (double)totals.Payable },
             { "lines", linesArr },
         };

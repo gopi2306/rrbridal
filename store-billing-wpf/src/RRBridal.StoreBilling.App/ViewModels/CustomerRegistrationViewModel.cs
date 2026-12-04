@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Net.Mail;
 using System.Threading.Tasks;
 using System.Windows;
@@ -13,6 +15,7 @@ namespace RRBridal.StoreBilling.App.ViewModels;
 
 public partial class CustomerRegistrationViewModel : ObservableObject
 {
+    private readonly AppServices _services;
     private readonly CustomerRegistrationService _registrationService;
     private readonly CustomerCodeGenerator _codeGenerator;
     private readonly BillingViewModel _billing;
@@ -35,19 +38,141 @@ public partial class CustomerRegistrationViewModel : ObservableObject
     [ObservableProperty] private bool _isCreditCustomer;
     [ObservableProperty] private bool _gpsStub;
     [ObservableProperty] private string _statusMessage = "";
+    [ObservableProperty] private string _gstinLookupStatus = "";
+    [ObservableProperty] private bool _isGstinLookupBusy;
+
+    private string _lastLookedUpGstin = "";
+
+    public CustomerComplianceModel Compliance { get; } = new();
+    public IReadOnlyList<string> IndianStateOptions => IndianStates.Names;
+    public bool ShowRegisteredFields => Compliance.IsRegistered;
+    public bool ShowUnregisteredFields => Compliance.IsUnregistered;
+    public bool ShowGstinLookup => Compliance.IsRegistered && _services.GstinLookup.IsEnabled;
 
     public CustomerRegistrationViewModel(AppServices services, BillingViewModel billing, Action navigateToBilling)
     {
+        _services = services;
         _registrationService = new CustomerRegistrationService(services.LocalDb, services.CentralApi, services.StoreContext, services.CentralMode);
-        _codeGenerator = new CustomerCodeGenerator(services.LocalDb);
+        _codeGenerator = new CustomerCodeGenerator(
+            services.LocalDb,
+            () => services.CentralMode.IsOnlineMode);
         _billing = billing;
         _navigateToBilling = navigateToBilling;
+        Compliance.PropertyChanged += OnCompliancePropertyChanged;
+        Compliance.Reset();
+        State = services.DefaultStateName;
+        _services.PosBillingSettings.Changed += OnPosBillingSettingsChanged;
     }
+
+    private void OnPosBillingSettingsChanged()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess())
+            RefreshGstinLookupUi();
+        else
+            dispatcher.BeginInvoke(RefreshGstinLookupUi);
+    }
+
+    private void OnCompliancePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(CustomerComplianceModel.CustomerType)
+            or nameof(CustomerComplianceModel.IsRegistered)
+            or nameof(CustomerComplianceModel.IsUnregistered))
+        {
+            if (Compliance.IsUnregistered && !string.IsNullOrWhiteSpace(Gstin))
+            {
+                Gstin = "";
+                GstinLookupStatus = "";
+                _lastLookedUpGstin = "";
+            }
+
+            OnPropertyChanged(nameof(ShowRegisteredFields));
+            OnPropertyChanged(nameof(ShowUnregisteredFields));
+            RefreshGstinLookupUi();
+        }
+    }
+
+    private void RefreshGstinLookupUi()
+    {
+        OnPropertyChanged(nameof(ShowGstinLookup));
+        SearchGstinCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnGstinChanged(string value) => Compliance.OnGstinEdited(value);
+    partial void OnIsGstinLookupBusyChanged(bool value) => SearchGstinCommand.NotifyCanExecuteChanged();
+
+    private bool CanSearchGstin() => ShowGstinLookup && !IsGstinLookupBusy;
 
     [RelayCommand]
     private void Cancel()
     {
         _navigateToBilling();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSearchGstin))]
+    private Task SearchGstin() => LookupGstinAsync(GstinLookupApplyMode.OverwriteAddress, showErrors: true);
+
+    [RelayCommand]
+    private Task LookupGstinOnLostFocus() =>
+        LookupGstinAsync(GstinLookupApplyMode.FillEmpty, showErrors: false);
+
+    private async Task LookupGstinAsync(GstinLookupApplyMode mode, bool showErrors)
+    {
+        if (!_services.GstinLookup.IsEnabled || !Compliance.IsRegistered)
+            return;
+
+        var gstin = GstinLookupMapper.Normalize(Gstin);
+        if (!showErrors && !GstinLookupMapper.IsValidGstin(gstin))
+            return;
+        if (!showErrors
+            && string.Equals(gstin, _lastLookedUpGstin, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        IsGstinLookupBusy = true;
+        GstinLookupStatus = "Searching GSTIN…";
+        try
+        {
+            var (data, error) = await _services.GstinLookup.LookupAsync(gstin);
+            if (data == null)
+            {
+                GstinLookupStatus = showErrors ? (error ?? "GSTIN not found.") : "";
+                if (showErrors && !string.IsNullOrWhiteSpace(GstinLookupStatus))
+                    StatusMessage = GstinLookupStatus;
+                return;
+            }
+
+            var applied = GstinLookupMapper.Apply(
+                data,
+                new GstinLookupFieldSet
+                {
+                    Name = CustomerName,
+                    DoorNo = DoorNo,
+                    Street = Street,
+                    FullAddress = FullAddress,
+                    City = City,
+                    State = State,
+                    Pincode = Pincode,
+                },
+                mode);
+            CustomerName = applied.Name;
+            DoorNo = applied.DoorNo;
+            Street = applied.Street;
+            FullAddress = applied.FullAddress;
+            City = applied.City;
+            State = applied.State;
+            Pincode = applied.Pincode;
+
+            _lastLookedUpGstin = GstinLookupMapper.Normalize(data.Gstin);
+            Gstin = _lastLookedUpGstin;
+            Compliance.IsRegistered = true;
+            Compliance.MarkValidated(_lastLookedUpGstin);
+            GstinLookupStatus = GstinLookupMapper.StatusMessage(data);
+            StatusMessage = GstinLookupStatus;
+        }
+        finally
+        {
+            IsGstinLookupBusy = false;
+        }
     }
 
     [RelayCommand]
@@ -69,6 +194,13 @@ public partial class CustomerRegistrationViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(Email) && !IsValidEmail(Email))
         {
             AppDialog.Show("Email address does not look valid.", "RR Bridal Billing", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var complianceError = Compliance.Validate(Gstin);
+        if (complianceError != null)
+        {
+            AppDialog.Show(complianceError, "RR Bridal Billing", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -95,6 +227,10 @@ public partial class CustomerRegistrationViewModel : ObservableObject
                 State = State,
                 Landmark = Landmark,
                 IsCreditCustomer = IsCreditCustomer,
+                CustomerType = Compliance.CustomerType,
+                GstinValidated = Compliance.GstinValidated,
+                KycType = Compliance.KycType,
+                KycNumber = Compliance.KycNumber,
             };
 
             var result = await _registrationService.RegisterAsync(payload);
@@ -139,11 +275,17 @@ public partial class CustomerRegistrationViewModel : ObservableObject
         Place = "";
         City = "";
         Pincode = "";
-        State = "";
+        State = _services.DefaultStateName;
         Landmark = "";
         IsCreditCustomer = false;
         GpsStub = false;
         StatusMessage = "";
+        GstinLookupStatus = "";
+        _lastLookedUpGstin = "";
+        Compliance.Reset();
+        OnPropertyChanged(nameof(ShowRegisteredFields));
+        OnPropertyChanged(nameof(ShowUnregisteredFields));
+        RefreshGstinLookupUi();
     }
 
     private static bool IsValidEmail(string email)

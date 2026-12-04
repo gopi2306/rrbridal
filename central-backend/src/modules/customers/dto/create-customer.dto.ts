@@ -22,10 +22,30 @@ export class CreateCustomerDto {
   @IsOptional()
   email?: string;
 
+  @ApiProperty({ required: false, enum: ['registered', 'unregistered'] })
+  @IsString()
+  @IsOptional()
+  customerType?: string;
+
   @ApiProperty({ required: false })
   @IsString()
   @IsOptional()
   gstin?: string;
+
+  @ApiProperty({ required: false, description: 'Client reports that the GSTIN was confirmed by the GST lookup.' })
+  @IsBoolean()
+  @IsOptional()
+  gstinValidated?: boolean;
+
+  @ApiProperty({ required: false, enum: ['aadhaar', 'pan'] })
+  @IsString()
+  @IsOptional()
+  kycType?: string;
+
+  @ApiProperty({ required: false, description: 'Aadhaar (12 digits) or PAN; empty string clears.' })
+  @IsString()
+  @IsOptional()
+  kycNumber?: string;
 
   @ApiProperty({ required: false })
   @IsString()

@@ -24,13 +24,19 @@ internal static class DayCloseReportSectionBuilder
         ];
     }
 
-    public static IReadOnlyList<(string Label, string Value)> BuildSummaryRows(DayCloseReportData data)
+    public static IReadOnlyList<(string Label, string Value)> BuildSummaryRows(DayCloseReportData data) =>
+        BuildSummaryRows(data.Snapshot);
+
+    public static IReadOnlyList<(string Label, string Value)> BuildSummaryRows(DayBillingCloseSnapshot s)
     {
-        var s = data.Snapshot;
         return
         [
             ("Opening cash", F(s.OpeningCash)),
             ("Gross cash from bills", F(s.CashTotal)),
+            ("Dispatch charges (cash)", F(s.DispatchChargeCashTotal)),
+            ("Dispatch charges (card)", F(s.DispatchChargeCardTotal)),
+            ("Dispatch charges (UPI)", F(s.DispatchChargeUpiTotal)),
+            ("Dispatch charges (bank transfer)", F(s.DispatchChargeBankTransferTotal)),
             ("Cash refunds (returns)", F(-s.ReturnCashRefundTotal)),
             ("Credit note cashouts", F(-s.CreditNoteCashoutTotal)),
             ("Daily expenses (all tenders)", F(-s.DailyExpensesTotal)),
@@ -49,6 +55,8 @@ internal static class DayCloseReportSectionBuilder
             ("Net UPI", F(s.NetUpiInHand)),
             ("Expected tender total", F(s.ActualHandInTotal)),
             ("Bill count", s.BillCount.ToString(InCulture)),
+            ("Sales (bill payables)", F(s.TotalAmount)),
+            ("Credit collections (prior bills)", F(s.CreditCollectionsTotal)),
             ("Return count", s.ReturnCount.ToString(InCulture)),
             ("Gross card from bills", F(s.CardTotal)),
             ("Gross UPI from bills", F(s.UpiTotal)),
@@ -56,6 +64,35 @@ internal static class DayCloseReportSectionBuilder
             ("Return total amount", F(s.ReturnTotalAmount)),
             ("Credit notes issued", F(s.CreditNoteIssuedTotal)),
         ];
+    }
+
+    /// <summary>
+    /// Key-value summary sheets: overall first (when store-wide), then one sheet per POS.
+    /// </summary>
+    public static IReadOnlyList<(string SheetName, IReadOnlyList<(string Label, string Value)> Rows)> BuildSummarySheets(
+        DayCloseReportData data)
+    {
+        var sheets = new List<(string SheetName, IReadOnlyList<(string Label, string Value)> Rows)>();
+        if (data.CounterSummaries.Count > 0)
+        {
+            sheets.Add(("SUMMARY_OVERALL", BuildSummaryRows(data.Snapshot)));
+            foreach (var counter in data.CounterSummaries)
+            {
+                var rows = new List<(string Label, string Value)>
+                {
+                    ("Counter", counter.CounterDisplay),
+                    ("Session status", counter.SessionStatus ?? counter.Snapshot.SessionStatus ?? "—"),
+                };
+                rows.AddRange(BuildSummaryRows(counter.Snapshot));
+                sheets.Add(($"SUMMARY_POS{counter.PosCounter}", rows));
+            }
+        }
+        else
+        {
+            sheets.Add(("SUMMARY", BuildSummaryRows(data.Snapshot)));
+        }
+
+        return sheets;
     }
 
     public static SheetSection BuildCounterRollupSection(DayCloseReportData data)

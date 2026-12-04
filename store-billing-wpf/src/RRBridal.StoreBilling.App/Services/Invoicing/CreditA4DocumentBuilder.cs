@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
@@ -36,50 +37,195 @@ public static class CreditA4DocumentBuilder
             Background = Brushes.White,
         };
 
-        doc.Blocks.Add(new BlockUIContainer(BuildPage(input, pageWidth, pageHeight, margin, contentWidth)));
+        var pages = BuildPages(input, pageWidth, pageHeight, margin, contentWidth);
+        for (var i = 0; i < pages.Count; i++)
+        {
+            if (i == 0)
+            {
+                doc.Blocks.Add(new BlockUIContainer(pages[i]));
+            }
+            else
+            {
+                var section = new Section { BreakPageBefore = true };
+                section.Blocks.Add(new BlockUIContainer(pages[i]));
+                doc.Blocks.Add(section);
+            }
+        }
+
         return doc;
     }
 
-    private static FrameworkElement BuildPage(
+    private const double ItemsPanelBottomMargin = 12;
+
+    /// <summary>
+    /// Builds one visual per A4 page. Item rows are measured and filled page by page; continuation pages
+    /// repeat a short header and the column titles; totals, payment line and history go on the last page
+    /// (or a final page of their own when they do not fit under the last item row).
+    /// </summary>
+    internal static IReadOnlyList<FrameworkElement> BuildPages(
         CreditReceiptPrintInput input,
         double pageWidth,
         double pageHeight,
         double margin,
         double contentWidth)
     {
-        var root = new Border
+        const double safety = 6;
+        var available = pageHeight - margin * 2 - safety;
+        var tableWidth = contentWidth - 2; // table border
+
+        var rows = BuildItemRows(input);
+        var rowHeights = rows.Select(r => MeasureHeight(r, tableWidth)).ToList();
+
+        var firstHeaderH = MeasureHeight(Header(input, contentWidth, "Page 1 of 9"), contentWidth);
+        var metaH = MeasureHeight(MetaSection(input, contentWidth), contentWidth);
+        var contHeaderH = MeasureHeight(ContinuationHeader(input, contentWidth, "Page 2 of 9"), contentWidth);
+        var tableChromeH = MeasureHeight(BoldLabel("ITEMS (continued)"), contentWidth)
+            + MeasureHeight(Row("Item", "Qty", "Rate", "Amount", isHeader: true), tableWidth)
+            + 2
+            + ItemsPanelBottomMargin;
+
+        var totals = TotalsBlock(input, contentWidth);
+        var history = PaymentHistoryTable(input, contentWidth);
+        var thanks = ThankYouLine(input);
+        var footerH = MeasureHeight(totals, contentWidth)
+            + MeasureHeight(history, contentWidth)
+            + (thanks == null ? 0 : MeasureHeight(thanks, contentWidth));
+
+        var plan = CreditA4Pagination.PlanRows(
+            rowHeights,
+            available - firstHeaderH - metaH - tableChromeH,
+            available - contHeaderH - tableChromeH,
+            footerH);
+
+        var total = plan.TotalPageCount;
+        var pages = new List<FrameworkElement>(total);
+        for (var p = 0; p < total; p++)
         {
-            Width = pageWidth,
-            Height = pageHeight,
-            Background = Brushes.White,
-            Padding = new Thickness(margin),
-            Child = new StackPanel { Width = contentWidth },
-        };
+            var label = total > 1 ? $"Page {p + 1} of {total}" : "";
+            var stack = new StackPanel { Width = contentWidth };
+            var root = new Border
+            {
+                Width = pageWidth,
+                Height = pageHeight,
+                Background = Brushes.White,
+                Padding = new Thickness(margin),
+                Child = stack,
+            };
 
-        var stack = (StackPanel)root.Child;
+            if (p == 0)
+            {
+                stack.Children.Add(Header(input, contentWidth, label));
+                stack.Children.Add(MetaSection(input, contentWidth));
+            }
+            else
+            {
+                stack.Children.Add(ContinuationHeader(input, contentWidth, label));
+            }
 
-        stack.Children.Add(Header(input, contentWidth));
-        stack.Children.Add(MetaSection(input, contentWidth));
-        stack.Children.Add(LinesTable(input, contentWidth));
-        stack.Children.Add(TotalsBlock(input, contentWidth));
-        stack.Children.Add(PaymentHistoryTable(input, contentWidth));
+            if (p < plan.Pages.Count)
+            {
+                var (start, count) = plan.Pages[p];
+                stack.Children.Add(ItemsPanel(rows.GetRange(start, count), contentWidth, continued: p > 0));
+            }
 
-        if (!string.IsNullOrWhiteSpace(input.Store.ThankYouLine))
-        {
-            stack.Children.Add(new TextBlock
+            var isFooterPage = plan.FooterOnOwnPage ? p == total - 1 : p == plan.Pages.Count - 1;
+            if (isFooterPage)
+            {
+                stack.Children.Add(totals);
+                stack.Children.Add(history);
+                if (thanks != null)
+                    stack.Children.Add(thanks);
+            }
+
+            pages.Add(root);
+        }
+
+        return pages;
+    }
+
+    private static double MeasureHeight(FrameworkElement element, double width)
+    {
+        element.Measure(new Size(width, double.PositiveInfinity));
+        return element.DesiredSize.Height;
+    }
+
+    private static TextBlock? ThankYouLine(CreditReceiptPrintInput input) =>
+        string.IsNullOrWhiteSpace(input.Store.ThankYouLine)
+            ? null
+            : new TextBlock
             {
                 Text = input.Store.ThankYouLine,
                 FontSize = 11,
                 FontStyle = FontStyles.Italic,
                 Margin = new Thickness(0, 16, 0, 0),
                 TextAlignment = TextAlignment.Center,
-            });
+            };
+
+    private static List<FrameworkElement> BuildItemRows(CreditReceiptPrintInput input)
+    {
+        var rows = new List<FrameworkElement>();
+        if (input.Lines.Count == 0)
+        {
+            rows.Add(EmptyTableRow("(No line items)", 4));
+            return rows;
         }
 
-        return root;
+        foreach (var line in input.Lines)
+        {
+            rows.Add(Row(
+                string.IsNullOrWhiteSpace(line.Description) ? $"#{line.LineNo}" : line.Description,
+                line.Qty.ToString("0.##", In),
+                line.Rate.ToString("N2", In),
+                line.Amount.ToString("N2", In),
+                isHeader: false));
+        }
+
+        return rows;
     }
 
-    private static FrameworkElement Header(CreditReceiptPrintInput input, double width)
+    private static FrameworkElement ItemsPanel(IReadOnlyList<FrameworkElement> rows, double width, bool continued)
+    {
+        var panel = new StackPanel { Width = width, Margin = new Thickness(0, 0, 0, ItemsPanelBottomMargin) };
+        panel.Children.Add(BoldLabel(continued ? "ITEMS (continued)" : "ITEMS"));
+
+        var table = new StackPanel();
+        table.Children.Add(Row("Item", "Qty", "Rate", "Amount", isHeader: true));
+        foreach (var row in rows)
+            table.Children.Add(row);
+
+        panel.Children.Add(SectionBorder(table, margin: new Thickness(0)));
+        return panel;
+    }
+
+    private static FrameworkElement ContinuationHeader(CreditReceiptPrintInput input, double width, string pageLabel)
+    {
+        var grid = new Grid { Width = width, Margin = new Thickness(0, 0, 0, 12) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var left = new TextBlock
+        {
+            Text = $"{input.Store.StoreName} — {input.DocumentTitle} (Continued) — {input.BillNo}",
+            FontSize = 12,
+            FontWeight = FontWeights.Bold,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        Grid.SetColumn(left, 0);
+        grid.Children.Add(left);
+
+        var right = new TextBlock
+        {
+            Text = pageLabel,
+            FontSize = 11,
+            TextAlignment = TextAlignment.Right,
+            Margin = new Thickness(12, 0, 0, 0),
+        };
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(right);
+        return grid;
+    }
+
+    private static FrameworkElement Header(CreditReceiptPrintInput input, double width, string pageLabel)
     {
         var grid = new Grid { Width = width, Margin = new Thickness(0, 0, 0, 12) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
@@ -123,6 +269,17 @@ public static class CreditA4DocumentBuilder
                 },
             },
         };
+        if (!string.IsNullOrEmpty(pageLabel))
+        {
+            right.Children.Add(new TextBlock
+            {
+                Text = pageLabel,
+                FontSize = 11,
+                TextAlignment = TextAlignment.Right,
+                Margin = new Thickness(0, 4, 0, 0),
+            });
+        }
+
         Grid.SetColumn(right, 1);
         grid.Children.Add(right);
         return grid;
@@ -134,16 +291,27 @@ public static class CreditA4DocumentBuilder
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition());
 
-        var billTo = new StackPanel
+        var party = InvoicePartyLines.From(
+            input.CustomerName, input.CustomerAddress, input.CustomerPhone, input.CustomerGstin, input.CustomerState);
+        var billTo = new StackPanel();
+        billTo.Children.Add(BoldLabel("BILL TO"));
+        billTo.Children.Add(new TextBlock
         {
-            Children =
-            {
-                BoldLabel("BILL TO"),
-                new TextBlock { Text = input.CustomerName, FontSize = 12, FontWeight = FontWeights.SemiBold },
-                new TextBlock { Text = input.CustomerPhone, FontSize = 11 },
-                new TextBlock { Text = input.CustomerCode, FontSize = 11, Foreground = Brushes.DimGray },
-            },
-        };
+            Text = party.Name,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        foreach (var addressLine in party.AddressLines)
+            billTo.Children.Add(new TextBlock { Text = addressLine, FontSize = 11, TextWrapping = TextWrapping.Wrap });
+        if (party.Phone.Length > 0)
+            billTo.Children.Add(new TextBlock { Text = party.Phone, FontSize = 11 });
+        if (!string.IsNullOrWhiteSpace(input.CustomerGstin))
+            billTo.Children.Add(new TextBlock { Text = party.GstinLine, FontSize = 11 });
+        if (party.StateLine.Length > 0)
+            billTo.Children.Add(new TextBlock { Text = party.StateLine, FontSize = 11 });
+        if (!string.IsNullOrWhiteSpace(input.CustomerCode))
+            billTo.Children.Add(new TextBlock { Text = input.CustomerCode, FontSize = 11, Foreground = Brushes.DimGray });
         var billToCell = CellBorder(billTo, new Thickness(0, 0, 1, 0), new Thickness(8, 8, 8, 8));
         Grid.SetColumn(billToCell, 0);
         grid.Children.Add(billToCell);
@@ -164,35 +332,6 @@ public static class CreditA4DocumentBuilder
         grid.Children.Add(metaCell);
 
         return SectionBorder(grid, new Thickness(0, 0, 0, 12));
-    }
-
-    private static FrameworkElement LinesTable(CreditReceiptPrintInput input, double width)
-    {
-        var panel = new StackPanel { Width = width, Margin = new Thickness(0, 0, 0, 12) };
-        panel.Children.Add(BoldLabel("ITEMS"));
-
-        var table = new StackPanel();
-        table.Children.Add(Row("Item", "Qty", "Rate", "Amount", isHeader: true));
-
-        if (input.Lines.Count == 0)
-        {
-            table.Children.Add(EmptyTableRow("(No line items)", 4));
-        }
-        else
-        {
-            foreach (var line in input.Lines)
-            {
-                table.Children.Add(Row(
-                    string.IsNullOrWhiteSpace(line.Description) ? $"#{line.LineNo}" : line.Description,
-                    line.Qty.ToString("0.##", In),
-                    line.Rate.ToString("N2", In),
-                    line.Amount.ToString("N2", In),
-                    isHeader: false));
-            }
-        }
-
-        panel.Children.Add(SectionBorder(table, margin: new Thickness(0)));
-        return panel;
     }
 
     private static FrameworkElement TotalsBlock(CreditReceiptPrintInput input, double width)
@@ -216,6 +355,26 @@ public static class CreditA4DocumentBuilder
                 },
             },
         };
+
+        if (input.DiscountThisTime > 0)
+        {
+            // Show the discount just above the balance row (index 4).
+            stack.Children.Insert(4, TotalRow("Discount", MoneyMath.FormatRupee(input.DiscountThisTime), false));
+        }
+
+        // Chosen payment mode(s) with amounts, e.g. "Cash - 1,000.00, UPI - 2,000.00".
+        var paymentLine = input.PaymentLine;
+        if (paymentLine.Length > 0)
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"Payment: {paymentLine}",
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 4, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
 
         var bordered = SectionBorder(stack, new Thickness(0, 0, 0, 16), new Thickness(8, 8, 8, 8));
         bordered.Width = width * 0.45;
@@ -242,6 +401,7 @@ public static class CreditA4DocumentBuilder
             {
                 var extra = string.Join(" · ", new[]
                 {
+                    row.Discount > 0 ? $"Discount {MoneyMath.FormatRupee(row.Discount)}" : null,
                     string.IsNullOrWhiteSpace(row.Reference) ? null : row.Reference,
                     string.IsNullOrWhiteSpace(row.ReceiptNo) ? null : row.ReceiptNo,
                 }.Where(x => x != null)!);

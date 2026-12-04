@@ -35,13 +35,33 @@ public static class CommercialA4InvoiceDocumentBuilder
         };
 
         var activeLines = InvoiceLinePagination.ActiveLines(input);
-        var chunks = InvoiceLinePagination.ChunkLines(activeLines, linesPerPage);
+        // Fill pages by real available height; totals follow the last item when they fit.
+        var availableHeight = pageHeight - margin * 2;
+        var chunks = PlanPages(input, activeLines, contentWidth, availableHeight);
+        var scale = 1.0;
+        if (chunks.Count > 1)
+        {
+            // Just over one page: shrink slightly to keep the bill on a single A4 page.
+            foreach (var s in InvoicePageFit.ShrinkSteps)
+            {
+                var fitted = PlanPages(input, activeLines, contentWidth / s, availableHeight / s);
+                if (fitted.Count == 1)
+                {
+                    chunks = fitted;
+                    scale = s;
+                    break;
+                }
+            }
+        }
 
         for (var pageIndex = 0; pageIndex < chunks.Count; pageIndex++)
         {
             var isLastPage = pageIndex == chunks.Count - 1;
-            var hasMorePages = !isLastPage;
-            var pageVisual = BuildPageVisual(input, contentWidth, pageWidth, pageHeight, margin, chunks[pageIndex], isLastPage, hasMorePages);
+            var hasMoreLinePages = !isLastPage && chunks[pageIndex + 1].Count > 0;
+            var showHeader = pageIndex == 0;
+            var pageVisual = BuildPageVisual(
+                input, contentWidth, pageWidth, pageHeight, margin,
+                chunks[pageIndex], isLastPage, hasMoreLinePages, showHeader, scale);
 
             if (pageIndex == 0)
                 doc.Blocks.Add(new BlockUIContainer(pageVisual));
@@ -64,7 +84,9 @@ public static class CommercialA4InvoiceDocumentBuilder
         double margin,
         IReadOnlyList<InvoiceLineSnap> pageLines,
         bool isLastPage,
-        bool hasMorePages)
+        bool hasMoreLinePages,
+        bool showHeader,
+        double scale = 1.0)
     {
         var bodyPt = CommercialA4InvoiceLayout.BodyPt;
         var smallPt = CommercialA4InvoiceLayout.SmallPt;
@@ -76,66 +98,163 @@ public static class CommercialA4InvoiceDocumentBuilder
             Background = Brushes.White,
         };
 
+        // With scale < 1 the page is laid out on a larger virtual canvas and shrunk to fit by a Viewbox.
+        var physicalWidth = contentWidth;
+        var physicalHeight = pageHeight - margin * 2;
+        contentWidth /= scale;
         var content = new Grid
         {
-            Margin = new Thickness(margin),
+            Margin = scale < 1.0 ? new Thickness(0) : new Thickness(margin),
             Width = contentWidth,
-            Height = pageHeight - margin * 2,
+            Height = physicalHeight / scale,
         };
-        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var row = 0;
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // title
+        if (showHeader)
+            content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // meta
+        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // table
+        var tableRow = showHeader ? 2 : 1;
+        var footerStartRow = tableRow + 1;
         if (isLastPage)
         {
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
-        root.Children.Add(content);
+        if (scale < 1.0)
+        {
+            root.Children.Add(new Viewbox
+            {
+                Width = physicalWidth,
+                Height = physicalHeight,
+                Margin = new Thickness(margin),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Stretch = Stretch.Uniform,
+                Child = content,
+            });
+        }
+        else
+        {
+            root.Children.Add(content);
+        }
 
-        var title = BuildTitleRow(contentWidth, bodyPt);
-        Grid.SetRow(title, 0);
+        var title = BuildTitleRow(contentWidth, bodyPt, showHeader, input.BillNo);
+        Grid.SetRow(title, row++);
         content.Children.Add(title);
 
-        var meta = BuildMetaSection(input, contentWidth, bodyPt, smallPt);
-        Grid.SetRow(meta, 1);
-        content.Children.Add(meta);
+        if (showHeader)
+        {
+            var meta = BuildMetaSection(input, contentWidth, bodyPt, smallPt);
+            Grid.SetRow(meta, row++);
+            content.Children.Add(meta);
+        }
 
-        var table = BuildLineTable(input, contentWidth, pageLines, isLastPage, hasMorePages);
-        Grid.SetRow(table, 2);
+        var table = BuildLineTable(input, contentWidth, pageLines, isLastPage, hasMoreLinePages);
+        Grid.SetRow(table, tableRow);
         content.Children.Add(table);
 
         if (isLastPage)
         {
             var amountInWords = BuildAmountInWords(input, contentWidth, bodyPt);
-            Grid.SetRow(amountInWords, 3);
+            Grid.SetRow(amountInWords, footerStartRow);
             content.Children.Add(amountInWords);
 
             var declaration = BuildDeclarationFooter(input, contentWidth, bodyPt, smallPt);
-            Grid.SetRow(declaration, 4);
+            Grid.SetRow(declaration, footerStartRow + 1);
             content.Children.Add(declaration);
 
             var footerNote = SectionBorder(
-                CommercialA4InvoiceVisuals.Text(
-                    "This is a Computer Generated Invoice",
-                    smallPt,
-                    align: TextAlignment.Center),
+                BuildFooterNote(input, bodyPt, smallPt),
                 new Thickness(1, 0, 1, 1));
-            Grid.SetRow(footerNote, 5);
+            Grid.SetRow(footerNote, footerStartRow + 2);
             content.Children.Add(footerNote);
         }
 
         return root;
     }
 
-    private static UIElement BuildTitleRow(double contentWidth, double bodyPt)
+    private static double MeasureHeight(UIElement element, double width)
+    {
+        element.Measure(new Size(width, double.PositiveInfinity));
+        return element.DesiredSize.Height;
+    }
+
+    /// <summary>Height of one item row: at least the standard row height, taller when the description wraps.</summary>
+    private static double MeasureLineRowHeight(InvoiceLineSnap line, double[] colWidths, double rowH, Thickness cellPadding)
+    {
+        var text = CommercialA4InvoiceVisuals.Text(
+            line.Description ?? "",
+            CommercialA4InvoiceLayout.TableRowPt,
+            FontWeights.Normal,
+            TextAlignment.Left,
+            wrap: true);
+        var textWidth = Math.Max(1, colWidths[1] - cellPadding.Left - cellPadding.Right - 1);
+        text.Measure(new Size(textWidth, double.PositiveInfinity));
+        return Math.Max(rowH, text.DesiredSize.Height + cellPadding.Top + cellPadding.Bottom);
+    }
+
+    /// <summary>
+    /// Splits the items over A4 pages by measured height (rows grow with wrapped descriptions). Totals stay
+    /// under the last item when they fit, otherwise they go to a final page.
+    /// </summary>
+    internal static List<IReadOnlyList<InvoiceLineSnap>> PlanPages(
+        ThermalInvoiceInput input, IReadOnlyList<InvoiceLineSnap> lines, double contentWidth, double availableHeight)
+    {
+        if (lines.Count == 0)
+            return new List<IReadOnlyList<InvoiceLineSnap>> { Array.Empty<InvoiceLineSnap>() };
+
+        const double safety = 8;
+        var bodyPt = CommercialA4InvoiceLayout.BodyPt;
+        var smallPt = CommercialA4InvoiceLayout.SmallPt;
+        var contentHeight = availableHeight - safety;
+        var rowH = InvoiceImageScaling.MmToPx(CommercialA4InvoiceLayout.TableRowHeightMm);
+
+        var titleFirst = MeasureHeight(BuildTitleRow(contentWidth, bodyPt, true, input.BillNo), contentWidth);
+        var titleNext = MeasureHeight(BuildTitleRow(contentWidth, bodyPt, false, input.BillNo), contentWidth);
+        var meta = MeasureHeight(BuildMetaSection(input, contentWidth, bodyPt, smallPt), contentWidth);
+
+        var footerH =
+            MeasureHeight(BuildAmountInWords(input, contentWidth, bodyPt), contentWidth)
+            + MeasureHeight(BuildDeclarationFooter(input, contentWidth, bodyPt, smallPt), contentWidth)
+            + MeasureHeight(SectionBorder(BuildFooterNote(input, bodyPt, smallPt), new Thickness(1, 0, 1, 1)), contentWidth)
+            + rowH * (2 + (input.ManualDiscountAmount > 0 ? 1 : 0)); // subtotal / discount / total rows in table
+
+        var chrome = rowH * 2; // column header + spacer row
+        var padH = InvoiceImageScaling.MmToPx(CommercialA4InvoiceLayout.TableCellPaddingHorizontalMm);
+        var padV = InvoiceImageScaling.MmToPx(CommercialA4InvoiceLayout.TableCellPaddingVerticalMm);
+        var cellPadding = new Thickness(padH, padV, padH, padV);
+        var colWidths = CommercialA4InvoiceLayout.ComputeColumnWidths(contentWidth);
+
+        var heights = lines.Select(l => MeasureLineRowHeight(l, colWidths, rowH, cellPadding)).ToList();
+        var plan = CreditA4Pagination.PlanRows(
+            heights,
+            contentHeight - titleFirst - meta - chrome,
+            contentHeight - titleNext - chrome,
+            footerH);
+
+        var chunks = new List<IReadOnlyList<InvoiceLineSnap>>();
+        foreach (var (start, count) in plan.Pages)
+            chunks.Add(lines.Skip(start).Take(count).ToList());
+        if (plan.FooterOnOwnPage)
+            chunks.Add(Array.Empty<InvoiceLineSnap>());
+        return chunks;
+    }
+
+    private static UIElement BuildTitleRow(double contentWidth, double bodyPt, bool showHeader, string? billNo)
     {
         var grid = new Grid { Width = contentWidth };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var title = CommercialA4InvoiceVisuals.Text("INVOICE", CommercialA4InvoiceLayout.TitlePt, FontWeights.Bold, TextAlignment.Center);
+        var titleText = showHeader ? "INVOICE" : $"INVOICE (Continued){(string.IsNullOrWhiteSpace(billNo) ? "" : $" — {billNo}")}";
+        var title = CommercialA4InvoiceVisuals.Text(
+            titleText,
+            showHeader ? CommercialA4InvoiceLayout.TitlePt : CommercialA4InvoiceLayout.BodyPt,
+            FontWeights.Bold,
+            TextAlignment.Center);
         Grid.SetColumn(title, 1);
         grid.Children.Add(title);
 
@@ -147,6 +266,46 @@ public static class CommercialA4InvoiceDocumentBuilder
         grid.Children.Add(printed);
 
         return SectionBorder(grid, new Thickness(1, 1, 1, 1));
+    }
+
+    private static UIElement BuildFooterNote(ThermalInvoiceInput input, double bodyPt, double smallPt)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var salesperson = input.UserName?.Trim() ?? "";
+        if (salesperson.Length > 0)
+        {
+            var salespersonText = CommercialA4InvoiceVisuals.Text($"Salesperson: {salesperson}", bodyPt, FontWeights.SemiBold);
+            Grid.SetColumn(salespersonText, 0);
+            grid.Children.Add(salespersonText);
+        }
+
+        var storeMobiles = FormatStoreMobiles(input.Store);
+        if (storeMobiles.Length > 0)
+        {
+            var mobileText = CommercialA4InvoiceVisuals.Text(storeMobiles, bodyPt, align: TextAlignment.Right);
+            Grid.SetColumn(mobileText, 2);
+            grid.Children.Add(mobileText);
+        }
+
+        var note = CommercialA4InvoiceVisuals.Text("This is a Computer Generated Invoice", smallPt, align: TextAlignment.Center);
+        Grid.SetColumn(note, 1);
+        grid.Children.Add(note);
+
+        return grid;
+    }
+
+    private static string FormatStoreMobiles(StoreProfile store)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(store.CustomerCarePhone))
+            parts.Add($"Mobile No. 1: {store.CustomerCarePhone.Trim()}");
+        if (!string.IsNullOrWhiteSpace(store.CustomerCarePhone2))
+            parts.Add($"Mobile No. 2: {store.CustomerCarePhone2.Trim()}");
+        return string.Join("   ", parts);
     }
 
     private static Thickness SectionPadding()
@@ -247,6 +406,11 @@ public static class CommercialA4InvoiceDocumentBuilder
         if (!string.IsNullOrWhiteSpace(stateLine))
             stack.Children.Add(CommercialA4InvoiceVisuals.Text(stateLine, smallPt, verticalAlign: VerticalAlignment.Top));
 
+        if (!string.IsNullOrWhiteSpace(store.CustomerCarePhone))
+            stack.Children.Add(CommercialA4InvoiceVisuals.Text($"Mobile No. 1: {store.CustomerCarePhone.Trim()}", smallPt, verticalAlign: VerticalAlignment.Top));
+        if (!string.IsNullOrWhiteSpace(store.CustomerCarePhone2))
+            stack.Children.Add(CommercialA4InvoiceVisuals.Text($"Mobile No. 2: {store.CustomerCarePhone2.Trim()}", smallPt, verticalAlign: VerticalAlignment.Top));
+
         if (!string.IsNullOrWhiteSpace(store.Gstin))
             stack.Children.Add(CommercialA4InvoiceVisuals.Text($"GSTIN/UIN: {store.Gstin}", smallPt, verticalAlign: VerticalAlignment.Top));
 
@@ -257,27 +421,17 @@ public static class CommercialA4InvoiceDocumentBuilder
     {
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         stack.Children.Add(CommercialA4InvoiceVisuals.Text(label, bodyPt, FontWeights.Bold, verticalAlign: VerticalAlignment.Top));
-        stack.Children.Add(CommercialA4InvoiceVisuals.Text(FormatPartyNameLine(input), bodyPt, verticalAlign: VerticalAlignment.Top));
-
-        var stateLine = GstStateCodeResolver.FormatStateLine(input.Store.StateName, input.Store.Gstin);
-        stack.Children.Add(CommercialA4InvoiceVisuals.Text("GSTIN/UIN:", smallPt, verticalAlign: VerticalAlignment.Top));
-        if (!string.IsNullOrWhiteSpace(stateLine))
-            stack.Children.Add(CommercialA4InvoiceVisuals.Text(stateLine, smallPt, verticalAlign: VerticalAlignment.Top));
+        var party = InvoicePartyLines.From(input);
+        stack.Children.Add(CommercialA4InvoiceVisuals.Text(party.Name, bodyPt, FontWeights.Bold, verticalAlign: VerticalAlignment.Top));
+        foreach (var line in party.AddressLines)
+            stack.Children.Add(CommercialA4InvoiceVisuals.Text(line, smallPt, verticalAlign: VerticalAlignment.Top));
+        if (party.Phone.Length > 0)
+            stack.Children.Add(CommercialA4InvoiceVisuals.Text(party.Phone, smallPt, verticalAlign: VerticalAlignment.Top));
+        stack.Children.Add(CommercialA4InvoiceVisuals.Text(party.GstinLine, smallPt, verticalAlign: VerticalAlignment.Top));
+        if (party.StateLine.Length > 0)
+            stack.Children.Add(CommercialA4InvoiceVisuals.Text(party.StateLine, smallPt, verticalAlign: VerticalAlignment.Top));
 
         return CommercialA4InvoiceVisuals.MetaBlockCell(stack, sectionPad, drawBottomBorder);
-    }
-
-    private static string FormatPartyNameLine(ThermalInvoiceInput input)
-    {
-        var name = input.CustomerName?.Trim() ?? "";
-        var phone = input.CustomerPhone?.Trim() ?? "";
-        if (string.IsNullOrEmpty(name) && string.IsNullOrEmpty(phone))
-            return "";
-        if (string.IsNullOrEmpty(phone))
-            return name;
-        if (string.IsNullOrEmpty(name))
-            return phone;
-        return $"{name} {phone}";
     }
 
     private static UIElement BuildLineTable(
@@ -312,7 +466,7 @@ public static class CommercialA4InvoiceDocumentBuilder
 
         table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rowH) });
         for (var i = 0; i < pageLines.Count; i++)
-            table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rowH) });
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = rowH });
         table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         for (var i = 0; i < footerRows; i++)
             table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rowH) });
@@ -343,12 +497,12 @@ public static class CommercialA4InvoiceDocumentBuilder
             var footerRow = footerStartRow;
 
             AddTableCell(table, footerRow, 0, "", rowPt, FontWeights.Normal, TableColumnAlign(0), CommercialTableCellBorder.Footer, cellPadding: cellPadding);
-            AddTableCell(table, footerRow, 1, "", rowPt, FontWeights.Normal, TableColumnAlign(1), CommercialTableCellBorder.Footer, cellPadding: cellPadding);
+            AddTableCell(table, footerRow, 1, "Subtotal", rowPt, FontWeights.Bold, TextAlignment.Right, CommercialTableCellBorder.Footer, cellPadding: cellPadding);
             AddTableCell(table, footerRow, 2, "", rowPt, FontWeights.Normal, TableColumnAlign(2), CommercialTableCellBorder.Footer, cellPadding: cellPadding);
             AddTableCell(table, footerRow, 3, "", rowPt, FontWeights.Normal, TableColumnAlign(3), CommercialTableCellBorder.Footer, cellPadding: cellPadding);
             AddTableCell(table, footerRow, 4, "", rowPt, FontWeights.Normal, TableColumnAlign(4), CommercialTableCellBorder.Footer, cellPadding: cellPadding);
             AddTableCell(table, footerRow, 5, "", rowPt, FontWeights.Normal, TableColumnAlign(5), CommercialTableCellBorder.Footer, cellPadding: cellPadding);
-            AddTableCell(table, footerRow, 6, "Subtotal", rowPt, FontWeights.Bold, TextAlignment.Right, CommercialTableCellBorder.Footer, cellPadding: cellPadding);
+            AddTableCell(table, footerRow, 6, "", rowPt, FontWeights.Normal, TableColumnAlign(6), CommercialTableCellBorder.Footer, cellPadding: cellPadding);
             AddTableCell(table, footerRow, 7, Money(subtotal), rowPt, FontWeights.Normal, TableColumnAlign(7), CommercialTableCellBorder.Footer, cellPadding: cellPadding);
             footerRow++;
 
@@ -551,7 +705,13 @@ public static class CommercialA4InvoiceDocumentBuilder
             VerticalAlignment = VerticalAlignment.Stretch,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             SnapsToDevicePixels = true,
-            Child = CommercialA4InvoiceVisuals.Text(text, fontSize, weight, align, verticalAlign: verticalAlign),
+            Child = CommercialA4InvoiceVisuals.Text(
+                text,
+                fontSize,
+                weight,
+                align,
+                wrap: col == 1,
+                verticalAlign: verticalAlign),
         };
         Grid.SetRow(cell, row);
         Grid.SetColumn(cell, col);

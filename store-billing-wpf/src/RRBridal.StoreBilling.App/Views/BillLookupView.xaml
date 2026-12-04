@@ -106,6 +106,11 @@
                                 Command="{Binding StartReturnCommand}"/>
                         <Button Content="Add Adjustment" Style="{StaticResource PrimaryButton}" Margin="0,0,8,4"
                                 Command="{Binding StartAdjustmentCommand}"/>
+                        <Button Content="Create / Open Dispatch" Style="{StaticResource PrimaryButton}" Margin="0,0,8,4"
+                                Command="{Binding OpenDispatchCommand}"/>
+                        <Border Style="{StaticResource StatusChip}" Margin="0,0,8,4">
+                            <TextBlock Text="{Binding DispatchSummary}" VerticalAlignment="Center"/>
+                        </Border>
                         <Button Content="Delete Bill" Style="{StaticResource OutlineButton}" Margin="0,0,8,4"
                                 Foreground="{StaticResource BrushNegative}"
                                 BorderBrush="{StaticResource BrushNegative}"
@@ -325,7 +330,11 @@
                                             <Binding Path="ShowPriorReturnQty"/>
                                         </DataGridTextColumn.Visibility>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Return Qty" Binding="{Binding ReturnQty, UpdateSourceTrigger=PropertyChanged}" Width="80"/>
+                                    <DataGridTextColumn Header="Return Qty" Binding="{Binding ReturnQty, UpdateSourceTrigger=PropertyChanged}" Width="80">
+                                        <DataGridTextColumn.IsReadOnly>
+                                            <Binding Path="LockReturnQty"/>
+                                        </DataGridTextColumn.IsReadOnly>
+                                    </DataGridTextColumn>
                                     <DataGridTextColumn Header="Rate" Binding="{Binding Rate}" IsReadOnly="True" Width="75"/>
                                     <DataGridTextColumn Header="Total" Binding="{Binding LineReturnTotal, StringFormat=N2}" IsReadOnly="True" Width="85"/>
                                 </DataGrid.Columns>

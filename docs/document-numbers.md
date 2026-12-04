@@ -31,7 +31,7 @@ Next purchase orders: `PO-100001`, `PO-100002`, …
 
 To issue numbers only (no literal prefix), set `"prefix": ""` — next values are `100001`, `100002`, … (still zero-padded to `padLength`).
 
-`startFrom` must fit in `padLength` (100001 needs pad ≥ 6). You may only **raise** `startFrom`, not lower it (v1).
+`startFrom` must fit in `padLength` (100001 needs pad ≥ 6). Raising `startFrom` moves the counter forward. Lowering `startFrom` (or sending `"resetSequence": true`) rewinds the counter so the next number is exactly `startFrom`; for `bill_no` this also resets the per-store/device POS counters. Use with care: after a reset, numbers that were already issued can repeat.
 
 ## Admin API
 

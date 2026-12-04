@@ -10,6 +10,7 @@ using RRBridal.StoreBilling.App.Services.PurchaseIntents;
 using RRBridal.StoreBilling.App.Services.Invoicing;
 using RRBridal.StoreBilling.App.Services.Masters;
 using RRBridal.StoreBilling.App.Services.Api;
+using RRBridal.StoreBilling.App.Services.Customers;
 using RRBridal.StoreBilling.App.Services.Notifications;
 using RRBridal.StoreBilling.App.Services.Billing;
 using RRBridal.StoreBilling.App.Services.Sync;
@@ -20,6 +21,7 @@ using RRBridal.StoreBilling.App.Services.Ui;
 using RRBridal.StoreBilling.App.Services.WhatsApp;
 using RRBridal.StoreBilling.App.Services.Expenses;
 using RRBridal.StoreBilling.App.Services.Billing.Promotions;
+using RRBridal.StoreBilling.App.Services.Dispatch;
 
 namespace RRBridal.StoreBilling.App.Services;
 
@@ -77,17 +79,32 @@ public sealed class AppServices
     public required OutboxNotificationService OutboxNotifications { get; init; }
     public required StoreAuditLogService StoreAuditLog { get; init; }
     public required StoreBillListService StoreBillList { get; init; }
+    public required CustomerBillingReportService CustomerBillingReports { get; init; }
+    public required SkuSalesReportService SkuSalesReports { get; init; }
+    public required GoingOutOfStockReportService GoingOutOfStockReports { get; init; }
     public required DaySessionService DaySessions { get; init; }
     public required DayCloseReportService DayCloseReports { get; init; }
     public required CashMovementService CashMovements { get; init; }
     public required DailyExpenseService DailyExpenses { get; init; }
+    public required OutboundDispatchService OutboundDispatches { get; init; }
     public required OnlineCodBillService OnlineCodBills { get; init; }
     public required QuotationService Quotations { get; init; }
     public required CreditBillService CreditBills { get; init; }
     public required WhatsAppBillService WhatsAppBills { get; init; }
     public required WhatsAppLocalPreferencesStore WhatsAppPreferences { get; init; }
     public required WhatsAppSettingsClient WhatsAppClient { get; init; }
+    public required GstinLookupService GstinLookup { get; init; }
     public UserSession? UserSession { get; set; }
+
+    /// <summary>Store home state: Settings value, else company profile state, else store GSTIN state.</summary>
+    public string DefaultStateName
+    {
+        get
+        {
+            var store = ReceiptConfig.Current.Store;
+            return IndianStates.ResolveDefault(PosBillingSettings.Current.DefaultStateName, store.StateName, store.Gstin);
+        }
+    }
 
     public Action? NotifyDaySessionChanged { get; set; }
 
@@ -143,6 +160,7 @@ public sealed class AppServices
         var receiptConfig = new ReceiptConfigStore();
         var receiptLogoCache = new ReceiptLogoCache(http);
         var companyProfileClient = new CompanyProfileClient(http);
+        var gstinLookupClient = new GstinLookupClient(http);
         var storeReceiptClient = new StoreReceiptSettingsClient(http);
         var storeInfoClient = new StoreInfoClient(http);
         var shellBranding = new ShellBrandingService(
@@ -180,15 +198,20 @@ public sealed class AppServices
         var shellUiSettings = new ShellUiSettingsStore();
         var billDocuments = new BillDocumentService(localDb, storeContext, receiptConfig);
         var storeBillList = new StoreBillListService(localDb);
+        var customerBillingReports = new CustomerBillingReportService(localDb, http, storeContext);
+        var skuSalesReports = new SkuSalesReportService(localDb, http, storeContext, posBillingSettings);
+        var goingOutOfStockReports = new GoingOutOfStockReportService(localDb, http, storeContext, posBillingSettings);
         var billDelete = new BillDeleteService(
             localDb, storeContext, billDocuments, storeBillList, productCatalog, billingOutbox);
         var heldBills = new HeldBillService(localDb, storeContext, billNumberGenerator);
         var customerCreditNotes = new CustomerCreditNoteService(localDb, billingOutbox);
         var saleReturnHistory = new SaleReturnHistoryService(localDb);
         var daySessions = new DaySessionService(localDb, productCatalog, billingOutbox, storeContext, storeAuditLog);
-        var dayCloseReports = new DayCloseReportService(localDb, daySessions, storeBillList);
+        var dayCloseReports = new DayCloseReportService(localDb, daySessions);
         var cashMovements = new CashMovementService(localDb, billNumberGenerator, billingOutbox, storeContext, daySessions);
         var dailyExpenses = new DailyExpenseService(localDb, storeContext, billNumberGenerator, billingOutbox, storeAuditLog);
+        var outboundDispatches = new OutboundDispatchService(
+            localDb, storeContext, billNumberGenerator, billingOutbox, dailyExpenses, storeAuditLog);
         var onlineCodBills = new OnlineCodBillService(localDb, billingOutbox);
         var quotations = new QuotationService(localDb, storeContext, billNumberGenerator, billingOutbox);
         var creditBills = new CreditBillService(localDb, billingOutbox, billNumberGenerator);
@@ -243,8 +266,13 @@ public sealed class AppServices
         customerCreditNotes.ConfigureNumberGenerator(billNumberGenerator);
         saleReturnHistory.ConfigureOnline(centralMode, storePos);
         storeBillList.ConfigureOnline(centralMode, storePos);
+        customerBillingReports.ConfigureOnline(centralMode);
+        skuSalesReports.ConfigureOnline(centralMode);
+        goingOutOfStockReports.ConfigureOnline(centralMode);
+        outboundDispatches.ConfigureOnline(centralMode, storePos);
         paymentRouter.ConfigureOnline(centralMode, storePos);
         var periodicSync = new PeriodicSyncService(storeContext, syncSchedule, storeSyncRunner, localDb, shellBranding, centralMode);
+        var gstinLookup = new GstinLookupService(gstinLookupClient, posBillingSettings, centralMode);
         var outboxNotifications = new OutboxNotificationService(localDb, storeContext);
 
         try { _ = StoreIndexEnsurer.EnsureAsync(localDb); } catch { /* best-effort index */ }
@@ -295,16 +323,21 @@ public sealed class AppServices
             OutboxNotifications = outboxNotifications,
             StoreAuditLog = storeAuditLog,
             StoreBillList = storeBillList,
+            CustomerBillingReports = customerBillingReports,
+            SkuSalesReports = skuSalesReports,
+            GoingOutOfStockReports = goingOutOfStockReports,
             DaySessions = daySessions,
             DayCloseReports = dayCloseReports,
             CashMovements = cashMovements,
             DailyExpenses = dailyExpenses,
+            OutboundDispatches = outboundDispatches,
             OnlineCodBills = onlineCodBills,
             Quotations = quotations,
             CreditBills = creditBills,
             WhatsAppBills = whatsappBills,
             WhatsAppPreferences = whatsappPrefs,
             WhatsAppClient = whatsappClient,
+            GstinLookup = gstinLookup,
         };
         billingOutbox.ConfigureOnlineDispatch(
             () => servicesRef.CentralMode.IsOnlineMode,
@@ -372,6 +405,33 @@ public sealed class AppServices
                     {
                         var expenseNo = ReadPayloadString(payload, "expenseNo") ?? "";
                         await storePos.VoidDailyExpenseAsync(expenseNo, mapped!, ct).ConfigureAwait(false);
+                        break;
+                    }
+                    case "OutboundDispatchCreated":
+                        await storePos.CreateOutboundDispatchAsync(mapped!, ct).ConfigureAwait(false);
+                        break;
+                    case "OutboundDispatchUpdated":
+                    {
+                        var dispatchNo = ReadPayloadString(payload, "dispatchNo") ?? "";
+                        await storePos.UpdateOutboundDispatchAsync(dispatchNo, mapped!, ct).ConfigureAwait(false);
+                        break;
+                    }
+                    case "OutboundDispatchStatusChanged":
+                    {
+                        var dispatchNo = ReadPayloadString(payload, "dispatchNo") ?? "";
+                        await storePos.ChangeOutboundDispatchStatusAsync(dispatchNo, mapped!, ct).ConfigureAwait(false);
+                        break;
+                    }
+                    case "OutboundDispatchChargeReceived":
+                    {
+                        var dispatchNo = ReadPayloadString(payload, "dispatchNo") ?? "";
+                        await storePos.ReceiveOutboundDispatchChargeAsync(dispatchNo, mapped!, ct).ConfigureAwait(false);
+                        break;
+                    }
+                    case "OutboundDispatchCancelled":
+                    {
+                        var dispatchNo = ReadPayloadString(payload, "dispatchNo") ?? "";
+                        await storePos.CancelOutboundDispatchAsync(dispatchNo, mapped!, ct).ConfigureAwait(false);
                         break;
                     }
                     case "InvoiceCodPaymentReceived":

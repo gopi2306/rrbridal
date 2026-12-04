@@ -13,6 +13,12 @@ public sealed class DayBillingCloseSnapshot
 
     public decimal TotalAmount { get; init; }
 
+    /// <summary>
+    /// Credit collections received on this local day for bills posted on earlier days.
+    /// Not included in <see cref="TotalAmount"/> (SALES).
+    /// </summary>
+    public decimal CreditCollectionsTotal { get; init; }
+
     public decimal CashTotal { get; init; }
 
     public decimal CardTotal { get; init; }
@@ -20,6 +26,14 @@ public sealed class DayBillingCloseSnapshot
     public decimal UpiTotal { get; init; }
 
     public decimal CreditNoteTotal { get; init; }
+
+    public decimal DispatchChargeCashTotal { get; init; }
+
+    public decimal DispatchChargeCardTotal { get; init; }
+
+    public decimal DispatchChargeUpiTotal { get; init; }
+
+    public decimal DispatchChargeBankTransferTotal { get; init; }
 
     public int ReturnCount { get; init; }
 
@@ -138,6 +152,8 @@ public sealed class DayCloseStockExceptionRow
 public sealed record PaymentDayTotals(decimal Cash, decimal Card, decimal Upi, decimal CreditNote);
 
 public sealed record ExpensePaymentDayTotals(decimal Total, decimal Cash, decimal Card, decimal Upi, decimal BankTransfer);
+
+public sealed record DispatchChargeDayTotals(decimal Cash, decimal Card, decimal Upi, decimal BankTransfer);
 
 public sealed record OnlineCodReceivedDayTotals(
     PaymentDayTotals Payments,

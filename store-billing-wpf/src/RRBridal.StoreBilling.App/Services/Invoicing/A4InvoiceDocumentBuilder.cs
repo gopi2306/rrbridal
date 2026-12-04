@@ -16,15 +16,12 @@ public static class A4InvoiceDocumentBuilder
 {
     private static readonly CultureInfo In = CultureInfo.GetCultureInfo("en-IN");
 
-    private const double A5PageWidthMm = 148;
-    private const double A5PageHeightMm = 210;
-
     public static FlowDocument Create(
         ThermalInvoiceInput input,
         ThermalReceiptAssets? assets,
         double pageWidthMm = RetailInvoiceLayout.ReferencePageWidthMm,
         double pageHeightMm = RetailInvoiceLayout.ReferencePageHeightMm,
-        int linesPerPage = 10,
+        int linesPerPage = RetailInvoiceLayout.LinesPerPage,
         A5PrePrintedLayoutSettings? a5Layout = null)
     {
         var scale = RetailInvoiceLayout.Scale(pageWidthMm);
@@ -43,41 +40,30 @@ public static class A4InvoiceDocumentBuilder
             Background = RetailInvoiceVisuals.PageGreenBrush,
         };
 
-        var isA5 = IsA5Page(pageWidthMm, pageHeightMm);
-        if (isA5)
+        var activeLines = InvoiceLinePagination.ActiveLines(input);
+        var lastPageMax = Math.Min(linesPerPage, RetailInvoiceLayout.LastPageLinesPerPage);
+        var chunks = InvoiceLinePagination.ChunkLinesFillThenFooterPage(activeLines, linesPerPage, lastPageMax);
+
+        for (var pageIndex = 0; pageIndex < chunks.Count; pageIndex++)
         {
-            var activeLines = InvoiceLinePagination.ActiveLines(input);
-            var chunks = InvoiceLinePagination.ChunkLines(activeLines, linesPerPage);
-            for (var pageIndex = 0; pageIndex < chunks.Count; pageIndex++)
+            var isLastPage = pageIndex == chunks.Count - 1;
+            var hasMorePages = !isLastPage;
+            var pageVisual = BuildPageVisual(
+                input, assets, pageWidth, pageHeight, scale,
+                chunks[pageIndex], isLastPage, hasMorePages, a5Layout);
+
+            if (pageIndex == 0)
+                doc.Blocks.Add(new BlockUIContainer(pageVisual));
+            else
             {
-                var isLastPage = pageIndex == chunks.Count - 1;
-                var hasMorePages = !isLastPage;
-                var pageVisual = BuildPageVisual(
-                    input, assets, pageWidth, pageHeight, scale,
-                    chunks[pageIndex], isLastPage, hasMorePages, a5Layout);
-
-                if (pageIndex == 0)
-                    doc.Blocks.Add(new BlockUIContainer(pageVisual));
-                else
-                {
-                    var section = new Section { BreakPageBefore = true };
-                    section.Blocks.Add(new BlockUIContainer(pageVisual));
-                    doc.Blocks.Add(section);
-                }
+                var section = new Section { BreakPageBefore = true };
+                section.Blocks.Add(new BlockUIContainer(pageVisual));
+                doc.Blocks.Add(section);
             }
-
-            return doc;
         }
 
-        var singlePageVisual = BuildPageVisual(
-            input, assets, pageWidth, pageHeight, scale,
-            InvoiceLinePagination.ActiveLines(input), isLastPage: true, hasMorePages: false);
-        doc.Blocks.Add(new BlockUIContainer(singlePageVisual));
         return doc;
     }
-
-    private static bool IsA5Page(double pageWidthMm, double pageHeightMm) =>
-        Math.Abs(pageWidthMm - A5PageWidthMm) < 0.1 && Math.Abs(pageHeightMm - A5PageHeightMm) < 0.1;
 
     private static FrameworkElement BuildPageVisual(
         ThermalInvoiceInput input,
@@ -202,10 +188,15 @@ public static class A4InvoiceDocumentBuilder
             }
         }
 
+        var contacts = new List<string>();
         if (!string.IsNullOrWhiteSpace(store.CustomerCarePhone))
+            contacts.Add(store.CustomerCarePhone.Trim());
+        if (!string.IsNullOrWhiteSpace(store.CustomerCarePhone2))
+            contacts.Add(store.CustomerCarePhone2.Trim());
+        if (contacts.Count > 0)
         {
             stack.Children.Add(RetailInvoiceVisuals.Text(
-                $"CONTACT: {store.CustomerCarePhone}",
+                $"CONTACT: {string.Join(" / ", contacts)}",
                 Pt(RetailInvoiceLayout.SubHeaderPt, scale),
                 align: TextAlignment.Center));
         }
@@ -290,7 +281,10 @@ public static class A4InvoiceDocumentBuilder
         var showDiscPct = isLastPage && input.ItemDiscountPercent > 0;
         var showDiscAmt = isLastPage && input.ManualDiscountAmount > 0;
         var showAlteration = isLastPage && input.AlterationTotal > 0;
-        var footerRowCount = isLastPage ? 1 + (showDiscPct ? 1 : 0) + (showDiscAmt ? 1 : 0) + (showAlteration ? 1 : 0) : 0;
+        var showCardCharge = isLastPage && input.CardCharge > 0;
+        var footerRowCount = isLastPage
+            ? 1 + (showDiscPct ? 1 : 0) + (showDiscAmt ? 1 : 0) + (showAlteration ? 1 : 0) + (showCardCharge ? 1 : 0)
+            : 0;
 
         tableHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(headerH) });
         tableHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -359,6 +353,16 @@ public static class A4InvoiceDocumentBuilder
                 AddTableCell(tableHost, footerRow, 1, "", font, FontWeights.Normal, TextAlignment.Center, TableCellBorder.Total);
                 AddTableCell(tableHost, footerRow, 2, "ALTERATION", font, FontWeights.Bold, TextAlignment.Center, TableCellBorder.Total);
                 AddTableCell(tableHost, footerRow, 3, Money(input.AlterationTotal), font, FontWeights.Bold,
+                    TextAlignment.Center, TableCellBorder.Total);
+                footerRow++;
+            }
+
+            if (showCardCharge)
+            {
+                AddTableCell(tableHost, footerRow, 0, "", font, FontWeights.Normal, TextAlignment.Left, TableCellBorder.Total);
+                AddTableCell(tableHost, footerRow, 1, "", font, FontWeights.Normal, TextAlignment.Center, TableCellBorder.Total);
+                AddTableCell(tableHost, footerRow, 2, "CARD CHARGES", font, FontWeights.Bold, TextAlignment.Center, TableCellBorder.Total);
+                AddTableCell(tableHost, footerRow, 3, Money(input.CardCharge), font, FontWeights.Bold,
                     TextAlignment.Center, TableCellBorder.Total);
                 footerRow++;
             }

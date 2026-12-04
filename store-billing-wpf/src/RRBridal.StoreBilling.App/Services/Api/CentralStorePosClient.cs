@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using RRBridal.StoreBilling.App.Services.Invoicing;
 using RRBridal.StoreBilling.App.Services.Products;
 
 namespace RRBridal.StoreBilling.App.Services.Api;
@@ -61,6 +62,9 @@ public sealed class CentralStorePosClient
                 Mrp = row.Mrp,
                 SellingPrice = row.SellingPrice,
                 StorePrice = row.StorePrice ?? row.SellingPrice,
+                MrpWithoutGst = row.MrpWithoutGst,
+                SellingPriceWithoutGst = row.SellingPriceWithoutGst,
+                StorePriceWithoutGst = row.StorePriceWithoutGst,
                 GstPercent = row.GstPercent,
                 HsnSac = row.HsnSac,
                 CategoryId = row.CategoryId,
@@ -125,6 +129,21 @@ public sealed class CentralStorePosClient
     public Task VoidDailyExpenseAsync(string expenseNo, object payload, CancellationToken ct = default) =>
         PostWriteAsync($"/api/store-pos/daily-expenses/{Uri.EscapeDataString(expenseNo.Trim())}/void", payload, ct);
 
+    public Task CreateOutboundDispatchAsync(object payload, CancellationToken ct = default) =>
+        PostWriteAsync("/api/store-pos/outbound-dispatches", payload, ct);
+
+    public Task UpdateOutboundDispatchAsync(string dispatchNo, object payload, CancellationToken ct = default) =>
+        PutWriteAsync($"/api/store-pos/outbound-dispatches/{Uri.EscapeDataString(dispatchNo.Trim())}", payload, ct);
+
+    public Task ChangeOutboundDispatchStatusAsync(string dispatchNo, object payload, CancellationToken ct = default) =>
+        PostWriteAsync($"/api/store-pos/outbound-dispatches/{Uri.EscapeDataString(dispatchNo.Trim())}/status", payload, ct);
+
+    public Task ReceiveOutboundDispatchChargeAsync(string dispatchNo, object payload, CancellationToken ct = default) =>
+        PostWriteAsync($"/api/store-pos/outbound-dispatches/{Uri.EscapeDataString(dispatchNo.Trim())}/charge", payload, ct);
+
+    public Task CancelOutboundDispatchAsync(string dispatchNo, object payload, CancellationToken ct = default) =>
+        PostWriteAsync($"/api/store-pos/outbound-dispatches/{Uri.EscapeDataString(dispatchNo.Trim())}/cancel", payload, ct);
+
     public Task PostCodPaymentAsync(string billNo, object payload, CancellationToken ct = default) =>
         PostWriteAsync($"/api/store-pos/bills/{Uri.EscapeDataString(billNo)}/cod-payment", payload, ct);
 
@@ -182,6 +201,24 @@ public sealed class CentralStorePosClient
                ?? throw new InvalidOperationException("Central next-number returned empty value.");
     }
 
+    public async Task<BillNumberConfig> GetBillNumberConfigAsync(CancellationToken ct = default)
+    {
+        using var res = await _http.GetAsync("/api/store-pos/document-number-config/bill_no", ct);
+        var raw = await res.Content.ReadAsStringAsync(ct);
+        if (!res.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Central bill number config failed ({(int)res.StatusCode}): {Truncate(raw, 300)}");
+
+        using var doc = JsonDocument.Parse(raw);
+        var root = doc.RootElement;
+        return new BillNumberConfig
+        {
+            Pattern = root.TryGetProperty("pattern", out var pattern) ? pattern.GetString() ?? BillNumberConfig.DefaultPattern : BillNumberConfig.DefaultPattern,
+            Prefix = root.TryGetProperty("prefix", out var prefix) ? prefix.GetString() ?? "" : "",
+            PadLength = root.TryGetProperty("padLength", out var pad) && pad.TryGetInt32(out var padValue) ? padValue : 4,
+            StartFrom = root.TryGetProperty("startFrom", out var start) && start.TryGetInt32(out var startValue) ? startValue : 1,
+        };
+    }
+
     public async Task<JsonDocument> GetBillAsync(string billNo, CancellationToken ct = default)
     {
         var url =
@@ -193,12 +230,21 @@ public sealed class CentralStorePosClient
         return JsonDocument.Parse(raw);
     }
 
-    public async Task<JsonDocument> ListBillsAsync(string? search = null, int limit = 50, CancellationToken ct = default)
+    public Task<JsonDocument> ListBillsAsync(string? search = null, int limit = 50, CancellationToken ct = default) =>
+        ListBillsAsync(search, limit, creditBillingOnly: false, ct);
+
+    public async Task<JsonDocument> ListBillsAsync(
+        string? search,
+        int limit,
+        bool creditBillingOnly,
+        CancellationToken ct = default)
     {
         var url =
             $"/api/store-pos/bills?storeCode={Uri.EscapeDataString(_storeContext.StoreId)}&limit={limit}";
         if (!string.IsNullOrWhiteSpace(search))
             url += $"&search={Uri.EscapeDataString(search.Trim())}";
+        if (creditBillingOnly)
+            url += "&creditBillingOnly=true";
         using var res = await _http.GetAsync(url, ct);
         var raw = await res.Content.ReadAsStringAsync(ct);
         if (!res.IsSuccessStatusCode)
@@ -249,11 +295,21 @@ public sealed class CentralStorePosClient
         throw new InvalidOperationException($"Central held-bill delete failed ({(int)res.StatusCode}): {Truncate(raw, 300)}");
     }
 
+    /// <summary>
+    /// Lists held bills. Primary counter (POS1) omits deviceId so holds from every till are returned.
+    /// Other counters keep the device filter and only see their own holds.
+    /// </summary>
+    internal static string HeldBillsListUrl(string storeId, string deviceId, bool isPrimaryCounter)
+    {
+        var url = $"/api/store-pos/held-bills?storeCode={Uri.EscapeDataString(storeId.Trim())}";
+        if (!isPrimaryCounter)
+            url += $"&deviceId={Uri.EscapeDataString(deviceId.Trim())}";
+        return url;
+    }
+
     public async Task<JsonDocument> ListHeldBillsAsync(CancellationToken ct = default)
     {
-        var url =
-            $"/api/store-pos/held-bills?storeCode={Uri.EscapeDataString(_storeContext.StoreId)}" +
-            $"&deviceId={Uri.EscapeDataString(_storeContext.DeviceId)}";
+        var url = HeldBillsListUrl(_storeContext.StoreId, _storeContext.DeviceId, _storeContext.IsPrimaryCounter);
         using var res = await _http.GetAsync(url, ct);
         var raw = await res.Content.ReadAsStringAsync(ct);
         if (!res.IsSuccessStatusCode)
@@ -370,6 +426,62 @@ public sealed class CentralStorePosClient
         var raw = await res.Content.ReadAsStringAsync(ct);
         if (!res.IsSuccessStatusCode)
             throw new InvalidOperationException($"Central daily-expenses list failed ({(int)res.StatusCode}): {Truncate(raw, 300)}");
+        return JsonDocument.Parse(raw);
+    }
+
+    public async Task<JsonDocument> ListOutboundDispatchesAsync(
+        string? businessDate = null,
+        string? status = null,
+        string? batchNo = null,
+        int limit = 100,
+        CancellationToken ct = default)
+    {
+        var url =
+            $"/api/store-pos/outbound-dispatches?storeCode={Uri.EscapeDataString(_storeContext.StoreId)}" +
+            $"&limit={Math.Clamp(limit, 1, 500)}";
+        if (!string.IsNullOrWhiteSpace(businessDate))
+            url += $"&businessDate={Uri.EscapeDataString(businessDate.Trim())}";
+        if (!string.IsNullOrWhiteSpace(status))
+            url += $"&status={Uri.EscapeDataString(status.Trim())}";
+        if (!string.IsNullOrWhiteSpace(batchNo))
+            url += $"&batchNo={Uri.EscapeDataString(batchNo.Trim())}";
+        using var res = await _http.GetAsync(url, ct);
+        var raw = await res.Content.ReadAsStringAsync(ct);
+        if (!res.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"Central outbound dispatch list failed ({(int)res.StatusCode}): {Truncate(raw, 300)}");
+        return JsonDocument.Parse(raw);
+    }
+
+    public async Task<JsonDocument> GetOutboundDispatchAsync(string dispatchNo, CancellationToken ct = default)
+    {
+        var url =
+            $"/api/store-pos/outbound-dispatches/{Uri.EscapeDataString(dispatchNo.Trim())}" +
+            $"?storeCode={Uri.EscapeDataString(_storeContext.StoreId)}";
+        using var res = await _http.GetAsync(url, ct);
+        var raw = await res.Content.ReadAsStringAsync(ct);
+        if (res.StatusCode == System.Net.HttpStatusCode.NotFound || string.IsNullOrWhiteSpace(raw) || raw == "null")
+            return JsonDocument.Parse("null");
+        if (!res.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"Central outbound dispatch lookup failed ({(int)res.StatusCode}): {Truncate(raw, 300)}");
+        return JsonDocument.Parse(raw);
+    }
+
+    public async Task<JsonDocument> GetActiveOutboundDispatchByBillAsync(
+        string billNo,
+        CancellationToken ct = default)
+    {
+        var url =
+            $"/api/store-pos/outbound-dispatches/by-bill/{Uri.EscapeDataString(billNo.Trim())}/active" +
+            $"?storeCode={Uri.EscapeDataString(_storeContext.StoreId)}";
+        using var res = await _http.GetAsync(url, ct);
+        var raw = await res.Content.ReadAsStringAsync(ct);
+        if (res.StatusCode == System.Net.HttpStatusCode.NotFound || string.IsNullOrWhiteSpace(raw) || raw == "null")
+            return JsonDocument.Parse("null");
+        if (!res.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"Central active dispatch lookup failed ({(int)res.StatusCode}): {Truncate(raw, 300)}");
         return JsonDocument.Parse(raw);
     }
 
@@ -548,6 +660,9 @@ public sealed class CentralStorePosClient
         public decimal? Mrp { get; set; }
         public decimal? SellingPrice { get; set; }
         public decimal? StorePrice { get; set; }
+        public decimal? MrpWithoutGst { get; set; }
+        public decimal? SellingPriceWithoutGst { get; set; }
+        public decimal? StorePriceWithoutGst { get; set; }
         public decimal? GstPercent { get; set; }
         public string? HsnSac { get; set; }
         public decimal StockQty { get; set; }

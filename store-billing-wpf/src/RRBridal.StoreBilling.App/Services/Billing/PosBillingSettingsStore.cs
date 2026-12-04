@@ -162,6 +162,7 @@ public sealed class PosBillingSettingsStore
             _current.AllowCreditNoteRemainingCashout = central.AllowCreditNoteRemainingCashout;
             _current.LineItemDetailLevel = central.LineItemDetailLevel;
             _current.AlterationGstIncluded = central.AlterationGstIncluded;
+            _current.PriceGstMode = central.PriceGstMode;
             _current.AllowMultipleReturnsPerBill = central.AllowMultipleReturnsPerBill;
             _current.EnableCreditBilling = central.EnableCreditBilling;
             _current.CreditBillingRequireCreditCustomer = central.CreditBillingRequireCreditCustomer;
@@ -170,11 +171,19 @@ public sealed class PosBillingSettingsStore
             _current.CreditBillingAllowZeroAdvance = central.CreditBillingAllowZeroAdvance;
             _current.CreditBillingAllowPartialCollection = central.CreditBillingAllowPartialCollection;
             _current.CreditBillingMaxBalancePerBill = central.CreditBillingMaxBalancePerBill;
+            _current.GoingOutOfStockMatchQty = central.GoingOutOfStockMatchQty;
+            _current.EnableCardCharge = central.EnableCardCharge;
+            _current.CardChargePercent = central.CardChargePercent;
+            _current.CardChargeFlatAmount = central.CardChargeFlatAmount;
+            _current.EnableGstinLookup = central.EnableGstinLookup;
+            _current.DefaultStateName = central.DefaultStateName ?? "";
             _current.ScreenAccess = central.ScreenAccess ?? CounterScreenAccessSettings.CreateDefaults();
             ApplyEnvOnlineModeOverrideUnlocked();
             if (keepOnline.HasValue)
                 _current.PreferCentralOnline = keepOnline.Value;
         }
+
+        Changed?.Invoke();
     }
 
     public void Update(Action<PosBillingSettingsDocument> mutate)

@@ -18,11 +18,14 @@ public partial class RecordCreditPaymentDialog : Window
     private readonly CustomerCreditNoteService? _creditNotes;
     private readonly string _storeId;
     private readonly string _billNo;
+    private readonly bool _allowDiscount;
 
     public bool Confirmed { get; private set; }
     public CreditReceivedPaymentMode SelectedPaymentMode { get; private set; } = CreditReceivedPaymentMode.Cash;
     public string TransactionNo { get; private set; } = "";
     public decimal PaidAmount { get; private set; }
+    /// <summary>Settlement discount (admin only). Reduces the balance; not collected as cash.</summary>
+    public decimal DiscountAmount { get; private set; }
     public IReadOnlyList<CreditPaymentLeg> PaymentLegs { get; private set; } = [];
 
     public RecordCreditPaymentDialog(
@@ -32,7 +35,8 @@ public partial class RecordCreditPaymentDialog : Window
         string billNo,
         string? customerPhone,
         string? customerCode,
-        CustomerCreditNoteService? creditNotes = null)
+        CustomerCreditNoteService? creditNotes = null,
+        bool allowDiscount = false)
     {
         InitializeComponent();
         _balanceDue = balanceDue;
@@ -40,6 +44,7 @@ public partial class RecordCreditPaymentDialog : Window
         _storeId = storeId?.Trim() ?? "";
         _billNo = billNo?.Trim() ?? "";
         _creditNotes = creditNotes;
+        _allowDiscount = allowDiscount;
 
         BalanceHintText.Text = allowPartial
             ? $"Balance due {MoneyMath.FormatRupee(balanceDue)}. Enter full or partial amount."
@@ -47,6 +52,9 @@ public partial class RecordCreditPaymentDialog : Window
         AmountBox.Text = MoneyMath.FormatEditableAmount(balanceDue);
         if (!allowPartial)
             AmountBox.IsReadOnly = true;
+
+        DiscountPanel.Visibility = allowDiscount ? Visibility.Visible : Visibility.Collapsed;
+        DiscountBox.TextChanged += (_, _) => OnDiscountChanged();
 
         AmountBox.TextChanged += (_, _) =>
         {
@@ -107,6 +115,22 @@ public partial class RecordCreditPaymentDialog : Window
             ReferenceLabelText.Text = "Transaction / reference no";
     }
 
+    /// <summary>When the discount changes, the amount to collect becomes balance minus discount.</summary>
+    private void OnDiscountChanged()
+    {
+        if (!_allowDiscount)
+            return;
+
+        var discount = TryParseAmount(DiscountBox.Text, out var d) ? MoneyMath.RoundDisplayAmount(d) : 0m;
+        if (discount < 0 || discount > _balanceDue)
+        {
+            UpdateRemainingPreview();
+            return;
+        }
+
+        AmountBox.Text = MoneyMath.FormatEditableAmount(MoneyMath.RoundDisplayAmount(_balanceDue - discount));
+    }
+
     private void UpdateRemainingPreview()
     {
         if (!TryParseAmount(AmountBox.Text, out var amt))
@@ -115,10 +139,11 @@ public partial class RecordCreditPaymentDialog : Window
             return;
         }
 
-        var remaining = MoneyMath.RoundDisplayAmount(_balanceDue - amt);
+        var discount = _allowDiscount ? ParseSplitAmount(DiscountBox.Text) : 0m;
+        var remaining = MoneyMath.RoundDisplayAmount(_balanceDue - amt - discount);
         RemainingPreviewText.Text = remaining <= 0
             ? "This payment will settle the bill."
-            : $"Remaining after payment: {MoneyMath.FormatRupee(remaining)}";
+            : $"Remaining after payment{(discount > 0 ? " and discount" : "")}: {MoneyMath.FormatRupee(remaining)}";
     }
 
     private void UpdateSplitRemaining()
@@ -164,14 +189,28 @@ public partial class RecordCreditPaymentDialog : Window
         }
 
         amt = MoneyMath.RoundDisplayAmount(amt);
-        if (amt > _balanceDue + 0.009m)
+
+        var discount = 0m;
+        if (_allowDiscount && !string.IsNullOrWhiteSpace(DiscountBox.Text))
         {
-            AppDialog.Show("Amount cannot exceed balance due.", "Receipt",
+            if (!TryParseAmount(DiscountBox.Text, out var d) || d < 0)
+            {
+                AppDialog.Show("Enter a valid discount amount.", "Receipt",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            discount = MoneyMath.RoundDisplayAmount(d);
+        }
+
+        if (amt + discount > _balanceDue + 0.009m)
+        {
+            AppDialog.Show("Amount and discount cannot exceed balance due.", "Receipt",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        if (!_allowPartial && amt + 0.009m < _balanceDue)
+        if (!_allowPartial && amt + discount + 0.009m < _balanceDue)
         {
             AppDialog.Show("Partial collection is disabled. Enter the full balance.", "Receipt",
                 MessageBoxButton.OK, MessageBoxImage.Information);
@@ -272,6 +311,7 @@ public partial class RecordCreditPaymentDialog : Window
 
         TransactionNo = reference;
         PaidAmount = amt;
+        DiscountAmount = discount;
         PaymentLegs = legs;
         Confirmed = true;
         DialogResult = true;

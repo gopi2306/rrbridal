@@ -14,6 +14,8 @@ public sealed class CreditPaymentHistoryRow
     public string Kind { get; init; } = "";
     public string ReceivedAtDisplay { get; init; } = "";
     public decimal Amount { get; init; }
+    /// <summary>Settlement discount given with this payment (zero when none).</summary>
+    public decimal Discount { get; init; }
     public string Mode { get; init; } = "";
     public string Reference { get; init; } = "";
     public string ReceiptNo { get; init; } = "";
@@ -63,9 +65,25 @@ public sealed class CreditReceiptPrintInput
 
     public decimal CumulativeAmountPaid { get; init; }
 
+    /// <summary>Settlement discount given with this receipt (admin only). Zero when none.</summary>
+    public decimal DiscountThisTime { get; init; }
+
     public decimal BalanceDue { get; init; }
 
     public string Status { get; init; } = "";
+
+    /// <summary>Buyer address, GSTIN and state printed in the BILL TO block.</summary>
+    public string CustomerAddress { get; init; } = "";
+
+    public string CustomerGstin { get; init; } = "";
+
+    public string CustomerState { get; init; } = "";
+
+    /// <summary>Mode and amount of each payment taken with this document (cash / UPI / card / credit note).</summary>
+    public IReadOnlyList<(string Mode, decimal Amount)> PaymentLegs { get; init; } = Array.Empty<(string, decimal)>();
+
+    /// <summary>"Cash - 1,000.00, UPI - 2,000.00" or empty when there is no breakdown.</summary>
+    public string PaymentLine => PaymentSplitText.Format(PaymentLegs);
 
     public string PaymentMode { get; init; } = "";
 

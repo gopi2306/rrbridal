@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:ui="clr-namespace:RRBridal.StoreBilling.App.Services.Ui"
              mc:Ignorable="d"
              d:DesignHeight="720" d:DesignWidth="1000"
              AutomationProperties.AutomationId="customer-registration-page"
@@ -27,29 +28,87 @@
             </WrapPanel>
         </Grid>
 
-        <StackPanel Grid.Row="1" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12,0">
-            <Border Style="{StaticResource CardBorder}" Padding="16" MaxWidth="520" MinWidth="280" HorizontalAlignment="Stretch">
-                <StackPanel>
-                    <TextBlock Text="Customer name *" Style="{StaticResource FormFieldLabel}"/>
-                    <TextBox Style="{StaticResource RoundedTextBox}" Text="{Binding CustomerName, UpdateSourceTrigger=PropertyChanged}"
-                             Margin="0,0,0,12" ToolTip="Full name"/>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12,0">
+                <Border Style="{StaticResource CardBorder}" Padding="16" MaxWidth="560" MinWidth="280" HorizontalAlignment="Stretch">
+                    <StackPanel>
+                        <TextBlock Text="Customer name *" Style="{StaticResource FormFieldLabel}"/>
+                        <TextBox Style="{StaticResource RoundedTextBox}" Text="{Binding CustomerName, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="60" ui:InputRestriction.Kind="Name"
+                                 Margin="0,0,0,12" ToolTip="Full name"/>
 
-                    <TextBlock Text="Mobile no. *" Style="{StaticResource FormFieldLabel}"/>
-                    <TextBox Style="{StaticResource RoundedTextBox}" Text="{Binding Mobile, UpdateSourceTrigger=PropertyChanged}"
-                             Margin="0,0,0,8"/>
-                    <TextBlock Text="Mobile number is required for billing lookup." Style="{StaticResource TextCaption}" Margin="0,0,0,12"/>
+                        <TextBlock Text="Mobile no. *" Style="{StaticResource FormFieldLabel}"/>
+                        <TextBox Style="{StaticResource RoundedTextBox}" Text="{Binding Mobile, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="10" ui:InputRestriction.Kind="Mobile"
+                                 Margin="0,0,0,8"/>
+                        <TextBlock Text="Mobile number is required for billing lookup." Style="{StaticResource TextCaption}" Margin="0,0,0,12"/>
 
-                    <Border Background="{StaticResource BrushSidebarTint}" BorderBrush="{StaticResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="ⓘ" Foreground="{StaticResource BrushAccent}" FontWeight="Bold" Margin="0,0,8,0" VerticalAlignment="Top"/>
-                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource BrushTextMuted}" FontSize="12"
-                                       Text="Registration stores the customer locally and syncs to central when the API is available."/>
+                        <TextBlock Text="GST type" Style="{StaticResource FormFieldLabel}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <RadioButton Content="Unregistered" GroupName="RegistrationGstType" Margin="0,0,16,0"
+                                         IsChecked="{Binding Compliance.IsUnregistered, Mode=TwoWay}"/>
+                            <RadioButton Content="GST registered" GroupName="RegistrationGstType"
+                                         IsChecked="{Binding Compliance.IsRegistered, Mode=TwoWay}"/>
                         </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
 
-            <TextBlock Text="{Binding StatusMessage}" Margin="0,12,0,0" Foreground="{StaticResource BrushTextMuted}" TextWrapping="Wrap"/>
-        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowRegisteredFields, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,0,0,10">
+                            <TextBlock Text="GSTIN *" Style="{StaticResource FormFieldLabel}"/>
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Style="{StaticResource RoundedTextBox}"
+                                         Text="{Binding Gstin, UpdateSourceTrigger=PropertyChanged}"
+                                         MaxLength="15" CharacterCasing="Upper"
+                                         ui:InputRestriction.Kind="Gstin"
+                                         LostFocus="GstinBox_OnLostFocus"/>
+                                <Button Grid.Column="1" Content="Validate GST" Style="{StaticResource OutlineButton}"
+                                        MinWidth="96" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        Command="{Binding SearchGstinCommand}"
+                                        Visibility="{Binding ShowGstinLookup, Converter={StaticResource BoolToVis}}"/>
+                            </Grid>
+                            <TextBlock Text="{Binding Compliance.ValidationBadge}" Style="{StaticResource TextCaption}"/>
+                            <TextBlock Text="{Binding GstinLookupStatus}" Style="{StaticResource TextCaption}" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding ShowUnregisteredFields, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,0,0,10">
+                            <TextBlock Text="KYC (optional)" Style="{StaticResource FormFieldLabel}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <RadioButton Content="Aadhaar" GroupName="RegistrationKycType" Margin="0,0,16,0"
+                                             IsChecked="{Binding Compliance.IsKycAadhaar, Mode=TwoWay}"/>
+                                <RadioButton Content="PAN" GroupName="RegistrationKycType"
+                                             IsChecked="{Binding Compliance.IsKycPan, Mode=TwoWay}"/>
+                            </StackPanel>
+                            <TextBox Style="{StaticResource RoundedTextBox}"
+                                     Text="{Binding Compliance.KycNumber, UpdateSourceTrigger=PropertyChanged}"
+                                     MaxLength="{Binding Compliance.KycMaxLength}"
+                                     CharacterCasing="Upper"
+                                     ui:InputRestriction.Kind="Kyc"
+                                     ui:InputRestriction.KycType="{Binding Compliance.KycType}"/>
+                            <TextBlock Text="{Binding Compliance.KycHint}" Style="{StaticResource TextCaption}" Margin="0,4,0,0"/>
+                        </StackPanel>
+
+                        <TextBlock Text="State" Style="{StaticResource FormFieldLabel}"/>
+                        <ComboBox HorizontalAlignment="Stretch" Margin="0,0,0,12"
+                                  IsEditable="True"
+                                  ItemsSource="{Binding IndianStateOptions}"
+                                  Text="{Binding State, UpdateSourceTrigger=LostFocus}"/>
+
+                        <Border Background="{StaticResource BrushSidebarTint}" BorderBrush="{StaticResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="ⓘ" Foreground="{StaticResource BrushAccent}" FontWeight="Bold" Margin="0,0,8,0" VerticalAlignment="Top"/>
+                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource BrushTextMuted}" FontSize="12"
+                                           Text="Registration stores the customer locally and syncs to central when the API is available. Matching customer state to the Settings default uses CGST + SGST; other states use IGST."/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding StatusMessage}" Margin="0,12,0,0" Foreground="{StaticResource BrushTextMuted}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

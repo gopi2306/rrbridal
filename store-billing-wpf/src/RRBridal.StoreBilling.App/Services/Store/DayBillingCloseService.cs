@@ -68,6 +68,7 @@ public sealed class DayBillingCloseService
         var returnsColl = _db.GetCollection<BsonDocument>("store_sale_returns");
         var cashoutsColl = _db.GetCollection<BsonDocument>("store_credit_note_cashouts");
         var expensesColl = _db.GetCollection<BsonDocument>("store_daily_expenses");
+        var dispatchesColl = _db.GetCollection<BsonDocument>("store_outbound_dispatches");
         var movementsColl = _db.GetCollection<BsonDocument>("store_cash_movements");
         var outboxColl = _db.GetCollection<BsonDocument>("outbox_events");
 
@@ -99,7 +100,8 @@ public sealed class DayBillingCloseService
             var billNo = DayBillingCloseDocumentReader.ReadString(doc, "billNo") ?? "";
             var payable = DayBillingCloseDocumentReader.ReadDecimal(doc, "payable");
             var qty = DayBillingCloseDocumentReader.SumBillLineQty(doc);
-            var payments = DayBillingCloseDocumentReader.SumBillPayments(doc);
+            // Credit collections attribute by payment received date, not bill post date.
+            var payments = DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, localDate);
 
             totalQty += qty;
             totalAmount += payable;
@@ -115,7 +117,13 @@ public sealed class DayBillingCloseService
 
             var pos = DayBillingCloseDocumentReader.ReadString(doc, "posCounter") ?? "";
             var dev = DayBillingCloseDocumentReader.ReadString(doc, "deviceId") ?? "";
-            var paymentMode = DayBillingCloseDocumentReader.ReadString(doc, "paymentMode") ?? "";
+            var isCredit = DayBillingCloseDocumentReader.HasCreditBilling(doc);
+            var rowPayable = isCredit
+                ? DayBillingCloseDocumentReader.SumPaymentDayTotals(payments)
+                : payable;
+            var paymentMode = isCredit
+                ? DayBillingCloseDocumentReader.FormatCreditCollectionPaymentMode(payments)
+                : DayBillingCloseDocumentReader.ReadString(doc, "paymentMode") ?? "";
 
             invoices.Add(new DayCloseInvoiceRow
             {
@@ -123,7 +131,7 @@ public sealed class DayBillingCloseService
                 CounterDisplay = CounterDisplayFormatter.Format(pos, dev),
                 PostedAtLocal = postedLocal,
                 TotalQty = qty,
-                Payable = payable,
+                Payable = rowPayable,
                 PaymentMode = paymentMode,
                 SyncStatus = DayBillingCloseDocumentReader.ResolveSyncStatus(doc, outboxByBillNo),
                 SortUtc = sortUtc,
@@ -143,6 +151,19 @@ public sealed class DayBillingCloseService
         creditNote += priorCodReceived.Payments.CreditNote;
         totalAmount += priorCodReceived.TotalAmount;
         invoices.AddRange(priorCodReceived.InvoiceRows);
+
+        var priorCreditCollected = DayBillingCloseDocumentReader.AggregatePriorCreditPaymentsReceivedOnLocalDay(
+            billDocs,
+            localDate,
+            posCounterFilter,
+            outboxByBillNo);
+        cash += priorCreditCollected.Payments.Cash;
+        card += priorCreditCollected.Payments.Card;
+        upi += priorCreditCollected.Payments.Upi;
+        creditNote += priorCreditCollected.Payments.CreditNote;
+        // Collections stay in tender + invoice rows; do not inflate SALES (TotalAmount).
+        var creditCollectionsTotal = priorCreditCollected.TotalAmount;
+        invoices.AddRange(priorCreditCollected.InvoiceRows);
 
         invoices.Sort((a, b) => b.SortUtc.CompareTo(a.SortUtc));
 
@@ -170,6 +191,11 @@ public sealed class DayBillingCloseService
             expenseDocs,
             businessDate,
             posCounterFilter);
+        var dispatchDocs = await dispatchesColl.Find(storeFilter).ToListAsync(ct);
+        var dispatchCharges = DayBillingCloseDocumentReader.AggregateDispatchChargePayments(
+            dispatchDocs,
+            localDate,
+            posCounterFilter);
 
         var movementDocs = await movementsColl.Find(storeFilter).ToListAsync(ct);
         var (depositsTotal, withdrawalsTotal) = DayBillingCloseDocumentReader.SumCashMovementsForBusinessDate(
@@ -177,12 +203,13 @@ public sealed class DayBillingCloseService
             businessDate,
             posCounterFilter);
 
-        var netCash = cash - cashRefundTotal + exchangePayments.Cash - expensePayments.Cash;
-        var netCard = card + exchangePayments.Card;
-        var netUpi = upi + exchangePayments.Upi;
+        var netCash = cash + dispatchCharges.Cash - cashRefundTotal + exchangePayments.Cash - expensePayments.Cash;
+        var netCard = card + dispatchCharges.Card + exchangePayments.Card;
+        var netUpi = upi + dispatchCharges.Upi + exchangePayments.Upi;
         var actualHandIn = netCash + netCard + netUpi;
 
-        var openingCash = session?.OpeningCash ?? 0m;
+        var openingCash = await ResolveOpeningCashOfflineAsync(
+            storeId, localDate, posCounterFilter, session, ct);
         var expectedCash = DaySessionCashMath.ComputeExpectedCash(
             openingCash,
             netCash,
@@ -229,10 +256,15 @@ public sealed class DayBillingCloseService
             BillCount = dayBills.Count,
             TotalQty = totalQty,
             TotalAmount = totalAmount,
+            CreditCollectionsTotal = creditCollectionsTotal,
             CashTotal = cash,
             CardTotal = card,
             UpiTotal = upi,
             CreditNoteTotal = creditNote,
+            DispatchChargeCashTotal = dispatchCharges.Cash,
+            DispatchChargeCardTotal = dispatchCharges.Card,
+            DispatchChargeUpiTotal = dispatchCharges.Upi,
+            DispatchChargeBankTransferTotal = dispatchCharges.BankTransfer,
             ReturnCount = returnTotals.ReturnCount,
             ReturnTotalAmount = returnTotals.ReturnTotalAmount,
             ReturnCashRefundTotal = returnCashRefundTotal,
@@ -279,40 +311,39 @@ public sealed class DayBillingCloseService
             : StoreDayCloseDashboardReader.FindCounter(dayCloseJson.RootElement, posCounterFilter);
         var cashFigures = counterFigures ?? StoreDayCloseDashboardReader.ReadTotals(dayCloseJson.RootElement);
 
-        // Prefer computed expected cash from the day-close report (open sessions store expectedCash=0 in payload).
-        decimal expectedCash = cashFigures.ExpectedCash;
-        using (var reportJson = await _dashboardApi.GetStoreDayCloseReportAsync(businessDate, posCounterFilter, ct))
-        {
-            var reportExpected = StoreDayCloseDashboardReader.ReadReportExpectedCash(reportJson.RootElement);
-            if (reportExpected > 0 || expectedCash <= 0)
-                expectedCash = reportExpected;
-        }
-
-        using var salesJson = await _dashboardApi.GetStoreSalesAsync("custom", businessDate, businessDate, 1, 1, ct);
-        if (!salesJson.RootElement.TryGetProperty("summary", out var summary))
-            throw new InvalidOperationException("Central sales summary response missing 'summary'.");
-
-        var centralNetCash = CentralDashboardClient.ReadDecimal(summary, "cashInHand");
-        var cardTotal = CentralDashboardClient.ReadDecimal(summary, "cardTotalAmount");
-        var upiTotal = CentralDashboardClient.ReadDecimal(summary, "upiTotalAmount");
-        var returnCashRefundTotal = CentralDashboardClient.ReadDecimal(summary, "returnCashRefundTotal");
-        var creditNoteCashoutTotal = CentralDashboardClient.ReadDecimal(summary, "creditNoteCashoutTotal");
-        var cashRefundTotal = returnCashRefundTotal + creditNoteCashoutTotal;
+        // Single source of truth: day-close report summary uses the same posCounterFilter as bill rows.
+        using var reportJson = await _dashboardApi.GetStoreDayCloseReportAsync(businessDate, posCounterFilter, ct);
+        var report = StoreDayCloseDashboardReader.ReadReportSummary(reportJson.RootElement);
 
         using var expensesJson = await _storePos.ListDailyExpensesAsync(businessDate, 500, ct);
         var expenseDocs = ExtractDocs(expensesJson, MapCentralExpenseToDoc);
         var expensePayments = DayBillingCloseDocumentReader.AggregateDailyExpensePayments(
             expenseDocs, businessDate, posCounterFilter);
-        var cashTotal = centralNetCash + cashRefundTotal + expensePayments.Cash;
-        var netCash = cashTotal - cashRefundTotal - expensePayments.Cash;
 
-        using var movementsJson = await _storePos.ListCashMovementsAsync(businessDate, 200, ct);
-        var movementDocs = ExtractDocs(movementsJson, MapCentralMovementToDoc);
-        var (depositsTotal, withdrawalsTotal) = DayBillingCloseDocumentReader.SumCashMovementsForBusinessDate(
-            movementDocs, businessDate, posCounterFilter);
+        using var dispatchesJson = await _storePos.ListOutboundDispatchesAsync(
+            businessDate: null, limit: 500, ct: ct);
+        var dispatchDocs = ExtractDocs(
+            dispatchesJson,
+            element => BsonDocument.Parse(element.GetRawText()));
+        var dispatchCharges = DayBillingCloseDocumentReader.AggregateDispatchChargePayments(
+            dispatchDocs, localDate, posCounterFilter);
+
+        // Report does not yet include outbound dispatch charges — add consistently to cash + expected.
+        var netCash = report.NetCashInHand + dispatchCharges.Cash;
+        var netCard = report.NetCardInHand + dispatchCharges.Card;
+        var netUpi = report.NetUpiInHand + dispatchCharges.Upi;
+        var expectedCash = report.ExpectedCash + dispatchCharges.Cash;
+        var cashRefundTotal = report.ReturnCashRefundTotal + report.CreditNoteCashoutTotal;
 
         using var billsJson = await _storePos.ListBillsAsync(null, 200, ct);
         var billDocs = ExtractDocs(billsJson, BillDocumentService.MapCentralBillToDoc);
+
+        // Credit bills may be older than the recent-bills window; fetch them for prior-collection invoice rows.
+        using var creditBillsJson = await _storePos.ListBillsAsync(
+            search: null, limit: 1000, creditBillingOnly: true, ct: ct);
+        var creditBillDocs = ExtractDocs(creditBillsJson, BillDocumentService.MapCentralBillToDoc);
+        billDocs = MergeBillDocsByBillNo(billDocs, creditBillDocs);
+
         var dayBills = billDocs
             .Where(DayBillingCloseDocumentReader.IsPostedBill)
             .Where(d => DayBillingCloseDocumentReader.MatchesLocalDay(d, localDate))
@@ -321,6 +352,8 @@ public sealed class DayBillingCloseService
 
         var invoices = new List<DayCloseInvoiceRow>();
         var stockExceptions = new List<DayCloseStockExceptionRow>();
+        decimal totalQty = 0m;
+        decimal totalAmount = 0m;
         foreach (var doc in dayBills)
         {
             DayBillingCloseDocumentReader.TryGetUtcDate(doc, "createdAtUtc", out var sortUtc);
@@ -330,21 +363,43 @@ public sealed class DayBillingCloseService
             var pos = DayBillingCloseDocumentReader.ReadString(doc, "posCounter") ?? "";
             var dev = DayBillingCloseDocumentReader.ReadString(doc, "deviceId") ?? "";
             var billNo = DayBillingCloseDocumentReader.ReadString(doc, "billNo") ?? "";
+            var qty = DayBillingCloseDocumentReader.SumBillLineQty(doc);
+            var payable = DayBillingCloseDocumentReader.ReadDecimal(doc, "payable");
+            totalQty += qty;
+            totalAmount += payable;
+
+            var payments = DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, localDate);
+            var isCredit = DayBillingCloseDocumentReader.HasCreditBilling(doc);
+            var rowPayable = isCredit
+                ? DayBillingCloseDocumentReader.SumPaymentDayTotals(payments)
+                : payable;
+            var paymentMode = isCredit
+                ? DayBillingCloseDocumentReader.FormatCreditCollectionPaymentMode(payments)
+                : DayBillingCloseDocumentReader.ReadString(doc, "paymentMode") ?? "";
 
             invoices.Add(new DayCloseInvoiceRow
             {
                 BillNo = billNo,
                 CounterDisplay = CounterDisplayFormatter.Format(pos, dev),
                 PostedAtLocal = postedLocal,
-                TotalQty = DayBillingCloseDocumentReader.SumBillLineQty(doc),
-                Payable = DayBillingCloseDocumentReader.ReadDecimal(doc, "payable"),
-                PaymentMode = DayBillingCloseDocumentReader.ReadString(doc, "paymentMode") ?? "",
+                TotalQty = qty,
+                Payable = rowPayable,
+                PaymentMode = paymentMode,
                 SyncStatus = "Synced",
                 SortUtc = sortUtc,
             });
 
             AppendStockExceptionRows(doc, billNo, pos, dev, postedLocal, stockExceptions);
         }
+
+        var priorCreditCollected = DayBillingCloseDocumentReader.AggregatePriorCreditPaymentsReceivedOnLocalDay(
+            billDocs,
+            localDate,
+            posCounterFilter,
+            outboxByBillNo: new Dictionary<string, string>());
+        var creditCollectionsTotal = priorCreditCollected.TotalAmount;
+        invoices.AddRange(priorCreditCollected.InvoiceRows);
+
         invoices.Sort((a, b) => b.SortUtc.CompareTo(a.SortUtc));
 
         using var returnsJson = await _storePos.ListSaleReturnsAsync(null, 200, ct);
@@ -382,45 +437,81 @@ public sealed class DayBillingCloseService
         }
         returnRows.Sort((a, b) => b.SortUtc.CompareTo(a.SortUtc));
 
-        var netCard = cardTotal;
-        var netUpi = upiTotal;
+        var openingCash = report.OpeningCash != 0m ? report.OpeningCash : cashFigures.OpeningCash;
+        var actualCashCounted = report.ActualCashCounted != 0m
+            ? report.ActualCashCounted
+            : cashFigures.ActualCashCounted;
+        var cashDifference = session != null
+            && string.Equals(session.Status, DaySessionStatus.Closed, StringComparison.OrdinalIgnoreCase)
+            ? (report.CashDifference != 0m ? report.CashDifference : cashFigures.CashDifference)
+            : actualCashCounted - expectedCash;
 
         return new DayBillingCloseSnapshot
         {
             LocalDate = localDate.Date,
-            BillCount = CentralDashboardClient.ReadInt(summary, "invoices"),
-            TotalQty = CentralDashboardClient.ReadDecimal(summary, "itemsSold"),
-            TotalAmount = CentralDashboardClient.ReadDecimal(summary, "totalBillAmount"),
-            CashTotal = cashTotal,
-            CardTotal = cardTotal,
-            UpiTotal = upiTotal,
-            CreditNoteTotal = CentralDashboardClient.ReadDecimal(summary, "creditAppliedOnBills"),
-            ReturnCount = CentralDashboardClient.ReadInt(summary, "returnsCount"),
-            ReturnTotalAmount = CentralDashboardClient.ReadDecimal(summary, "returnValue"),
-            ReturnCashRefundTotal = returnCashRefundTotal,
-            CreditNoteCashoutTotal = creditNoteCashoutTotal,
+            BillCount = report.BillCount,
+            TotalQty = totalQty,
+            TotalAmount = totalAmount,
+            CreditCollectionsTotal = creditCollectionsTotal,
+            CashTotal = report.CashTotal + dispatchCharges.Cash,
+            CardTotal = report.CardTotal + dispatchCharges.Card,
+            UpiTotal = report.UpiTotal + dispatchCharges.Upi,
+            CreditNoteTotal = report.CreditNoteTotal,
+            DispatchChargeCashTotal = dispatchCharges.Cash,
+            DispatchChargeCardTotal = dispatchCharges.Card,
+            DispatchChargeUpiTotal = dispatchCharges.Upi,
+            DispatchChargeBankTransferTotal = dispatchCharges.BankTransfer,
+            ReturnCount = report.ReturnCount,
+            ReturnTotalAmount = report.ReturnTotalAmount,
+            ReturnCashRefundTotal = report.ReturnCashRefundTotal,
+            CreditNoteCashoutTotal = report.CreditNoteCashoutTotal,
             CashRefundTotal = cashRefundTotal,
-            CreditNoteIssuedTotal = CentralDashboardClient.ReadDecimal(summary, "creditNotesIssuedAmount"),
+            CreditNoteIssuedTotal = report.CreditNoteIssuedTotal,
             NetCashInHand = netCash,
             NetCardInHand = netCard,
             NetUpiInHand = netUpi,
             ActualHandInTotal = netCash + netCard + netUpi,
-            DailyExpensesTotal = expensePayments.Total,
-            ExpenseCashTotal = expensePayments.Cash,
+            DailyExpensesTotal = report.DailyExpensesTotal,
+            ExpenseCashTotal = report.DailyExpenseCashTotal,
             ExpenseCardTotal = expensePayments.Card,
             ExpenseUpiTotal = expensePayments.Upi,
             ExpenseBankTransferTotal = expensePayments.BankTransfer,
-            DepositsTotal = depositsTotal,
-            WithdrawalsTotal = withdrawalsTotal,
-            OpeningCash = cashFigures.OpeningCash,
+            DepositsTotal = report.DepositsTotal,
+            WithdrawalsTotal = report.WithdrawalsTotal,
+            OpeningCash = openingCash,
             ExpectedCash = expectedCash,
-            ActualCashCounted = cashFigures.ActualCashCounted,
-            CashDifference = cashFigures.CashDifference,
+            ActualCashCounted = actualCashCounted,
+            CashDifference = cashDifference,
             SessionStatus = counterFigures?.Status ?? session?.Status,
             Invoices = invoices,
             Returns = returnRows,
             StockExceptions = stockExceptions,
         };
+    }
+
+    private static List<BsonDocument> MergeBillDocsByBillNo(
+        IEnumerable<BsonDocument> primary,
+        IEnumerable<BsonDocument> extra)
+    {
+        var map = new Dictionary<string, BsonDocument>(StringComparer.OrdinalIgnoreCase);
+        foreach (var doc in primary)
+        {
+            var billNo = DayBillingCloseDocumentReader.ReadString(doc, "billNo") ?? "";
+            if (string.IsNullOrWhiteSpace(billNo))
+                continue;
+            map[billNo] = doc;
+        }
+
+        foreach (var doc in extra)
+        {
+            var billNo = DayBillingCloseDocumentReader.ReadString(doc, "billNo") ?? "";
+            if (string.IsNullOrWhiteSpace(billNo))
+                continue;
+            if (!map.ContainsKey(billNo))
+                map[billNo] = doc;
+        }
+
+        return map.Values.ToList();
     }
 
     private static List<BsonDocument> ExtractDocs(JsonDocument json, Func<JsonElement, BsonDocument> mapper)
@@ -575,6 +666,27 @@ public sealed class DayBillingCloseService
         }
 
         return (true, $"Stock decremented for {pending.Count} exception line(s) on bill {billNo}.");
+    }
+
+    private async Task<decimal> ResolveOpeningCashOfflineAsync(
+        string storeId,
+        DateTime localDate,
+        string? posCounterFilter,
+        DaySessionRecord? session,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(posCounterFilter))
+            return session?.OpeningCash ?? 0m;
+
+        // Store-wide: sum opening float across all counters for this business date.
+        var businessDate = localDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var sessionsColl = _db.GetCollection<BsonDocument>("store_day_sessions");
+        var sessionDocs = await sessionsColl.Find(
+            Builders<BsonDocument>.Filter.And(
+                Builders<BsonDocument>.Filter.Eq("storeId", storeId),
+                Builders<BsonDocument>.Filter.Eq("businessDate", businessDate)))
+            .ToListAsync(ct);
+        return sessionDocs.Sum(d => DayBillingCloseDocumentReader.ReadDecimal(d, "openingCash"));
     }
 
     private static void AppendStockExceptionRows(

@@ -119,6 +119,54 @@ public sealed class ReceiptConfigSyncService
         return (true, $"Synced: {name} → receipt_config.json");
     }
 
+    /// <summary>
+    /// Best-effort company master pull (bank details, GSTIN, header). Does not block print on failure.
+    /// </summary>
+    public async Task<(bool Ok, string Message)> RefreshCompanyProfileFromCentralAsync(CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(_authSession.AccessToken))
+            return (false, "Central login required for company master refresh.");
+
+        _authSession.ApplyTo(_centralHttp);
+        try
+        {
+            var (profile, profileErr) = await _companyProfile.GetAsync(ct).ConfigureAwait(false);
+            if (profile == null)
+                return (false, profileErr ?? "Could not load company profile from central.");
+
+            ApplyCompanyProfile(profile.Value);
+            await _config.SaveAsync(ct).ConfigureAwait(false);
+            return (true, $"Company profile refreshed: {_config.Current.Store.StoreName}");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    public async Task<(bool Ok, string? Error)> PushCompanyBankDetailsAsync(
+        StoreProfile store,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(_authSession.AccessToken))
+            return (false, "Central login required.");
+
+        _authSession.ApplyTo(_centralHttp);
+        return await _companyProfile.PatchAsync(BuildCentralCompanyBankPayload(store), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Company-profile bank fields for Tax Invoice (store-wide, not per PC).</summary>
+    public static object BuildCentralCompanyBankPayload(StoreProfile store)
+    {
+        return new
+        {
+            bankAccountHolderName = store.BankAccountHolderName ?? "",
+            bankAccountNumber = store.BankAccountNumber ?? "",
+            bankIfsc = store.BankIfsc ?? "",
+            bankBranchName = store.BankBranchName ?? "",
+        };
+    }
+
     private void ApplyCompanyProfile(JsonElement profile)
     {
         var store = _config.Current.Store;
@@ -146,6 +194,18 @@ public sealed class ReceiptConfigSyncService
             ?? GetString(profile, "branchCode")
             ?? store.BranchCode;
         store.Website = GetString(profile, "website") ?? GetExtraString(profile, "website") ?? store.Website;
+        store.BankAccountHolderName = GetString(profile, "bankAccountHolderName")
+            ?? GetExtraString(profile, "bankAccountHolderName")
+            ?? store.BankAccountHolderName;
+        store.BankAccountNumber = GetString(profile, "bankAccountNumber")
+            ?? GetExtraString(profile, "bankAccountNumber")
+            ?? store.BankAccountNumber;
+        store.BankIfsc = GetString(profile, "bankIfsc")
+            ?? GetExtraString(profile, "bankIfsc")
+            ?? store.BankIfsc;
+        store.BankBranchName = GetString(profile, "bankBranchName")
+            ?? GetExtraString(profile, "bankBranchName")
+            ?? store.BankBranchName;
         store.TermsAndConditions = GetString(profile, "termsAndConditions")
             ?? GetExtraString(profile, "termsAndConditions")
             ?? store.TermsAndConditions;
@@ -198,6 +258,11 @@ public sealed class ReceiptConfigSyncService
         if (!string.IsNullOrWhiteSpace(creditFormat)
             && Enum.TryParse<CreditPrintFormat>(creditFormat, ignoreCase: true, out var cpf))
             print.CreditPrintFormat = cpf;
+
+        var creditNoteFormat = GetString(settings, "creditNotePrintFormat");
+        if (!string.IsNullOrWhiteSpace(creditNoteFormat)
+            && Enum.TryParse<CreditNotePrintFormat>(creditNoteFormat, ignoreCase: true, out var cnpf))
+            print.CreditNotePrintFormat = cnpf;
 
         if (TryGetProperty(settings, "a4PrePrintedEnabled", out var a4en)
             && (a4en.ValueKind == JsonValueKind.True || a4en.ValueKind == JsonValueKind.False))
@@ -252,6 +317,7 @@ public sealed class ReceiptConfigSyncService
             alwaysUsePrintDialog = print.AlwaysUsePrintDialog,
             printFormat = print.PrintFormat.ToString(),
             creditPrintFormat = print.CreditPrintFormat.ToString(),
+            creditNotePrintFormat = print.CreditNotePrintFormat.ToString(),
             a4PrePrintedEnabled = print.A4PrePrintedEnabled,
             a5PrePrintedEnabled = print.A5PrePrintedEnabled,
             alsoPrintThermalFirst = print.AlsoPrintThermalFirst,

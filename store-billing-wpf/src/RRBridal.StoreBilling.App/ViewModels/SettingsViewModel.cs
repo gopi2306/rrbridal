@@ -44,6 +44,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _receiptAddress = "";
 
     [ObservableProperty] private string _receiptCustomerCarePhone = "";
+    [ObservableProperty] private string _receiptCustomerCarePhone2 = "";
 
     [ObservableProperty] private string _receiptGstin = "";
 
@@ -59,6 +60,14 @@ public partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty] private string _receiptThankYouLine = "";
 
+    [ObservableProperty] private string _receiptBankAccountHolderName = "";
+
+    [ObservableProperty] private string _receiptBankAccountNumber = "";
+
+    [ObservableProperty] private string _receiptBankIfsc = "";
+
+    [ObservableProperty] private string _receiptBankBranchName = "";
+
     [ObservableProperty] private bool _receiptAlwaysUsePrintDialog;
 
     [ObservableProperty] private string? _selectedThermalPrinterFullName;
@@ -70,6 +79,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private InvoicePrintFormat _receiptPrintFormat = InvoicePrintFormat.Thermal;
 
     [ObservableProperty] private CreditPrintFormat _creditPrintFormat = CreditPrintFormat.Thermal;
+    [ObservableProperty] private CreditNotePrintFormat _creditNotePrintFormat = CreditNotePrintFormat.Thermal;
 
     [ObservableProperty] private bool _a4PrePrintedEnabled;
 
@@ -84,6 +94,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _receiptPrinterWarningText = "";
 
     [ObservableProperty] private bool _billingAllowDuplicatePrint = true;
+    [ObservableProperty] private bool _billingEnableHoldBills = true;
     [ObservableProperty] private bool _billingPreferCentralOnline;
     [ObservableProperty] private bool _canEditPreferCentralOnline = true;
     [ObservableProperty] private string _preferCentralOnlineHint =
@@ -92,7 +103,34 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _billingAllowCreditNoteRemainingCashout;
     [ObservableProperty] private bool _billingAllowMultipleReturnsPerBill;
     [ObservableProperty] private bool _billingAlterationGstIncluded;
+    [ObservableProperty] private BillPriceGstMode _billingPriceGstMode = BillPriceGstMode.WithGst;
     [ObservableProperty] private BillingLineItemDetailLevel _billingLineItemDetailLevel = BillingLineItemDetailLevel.Full;
+
+    public bool IsBillingPriceGstWithGst
+    {
+        get => BillingPriceGstMode == BillPriceGstMode.WithGst;
+        set
+        {
+            if (value)
+                BillingPriceGstMode = BillPriceGstMode.WithGst;
+        }
+    }
+
+    public bool IsBillingPriceGstWithoutGst
+    {
+        get => BillingPriceGstMode == BillPriceGstMode.WithoutGst;
+        set
+        {
+            if (value)
+                BillingPriceGstMode = BillPriceGstMode.WithoutGst;
+        }
+    }
+
+    partial void OnBillingPriceGstModeChanged(BillPriceGstMode value)
+    {
+        OnPropertyChanged(nameof(IsBillingPriceGstWithGst));
+        OnPropertyChanged(nameof(IsBillingPriceGstWithoutGst));
+    }
     [ObservableProperty] private bool _billingEnableCreditBilling = true;
     [ObservableProperty] private bool _billingCreditRequireCreditCustomer = true;
     [ObservableProperty] private string _billingCreditMinAdvancePercentText = "0";
@@ -100,6 +138,14 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _billingCreditAllowZeroAdvance = true;
     [ObservableProperty] private bool _billingCreditAllowPartialCollection = true;
     [ObservableProperty] private string _billingCreditMaxBalancePerBillText = "0";
+    [ObservableProperty] private string _billingGoingOutOfStockMatchQtyText = "5";
+    [ObservableProperty] private bool _billingEnableCardCharge;
+    [ObservableProperty] private string _billingCardChargePercentText = "0";
+    [ObservableProperty] private string _billingCardChargeFlatAmountText = "0";
+    [ObservableProperty] private bool _billingEnableGstinLookup;
+    [ObservableProperty] private string _billingDefaultStateName = "";
+
+    public IReadOnlyList<string> IndianStateOptions => IndianStates.Names;
 
     [ObservableProperty] private bool _uiShowSidebarMenu;
 
@@ -181,12 +227,23 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    public bool IsWhatsAppA4TaxInvoiceFormat
+    {
+        get => WhatsAppInvoiceFormat == InvoicePrintFormat.A4TaxInvoice;
+        set
+        {
+            if (value)
+                WhatsAppInvoiceFormat = InvoicePrintFormat.A4TaxInvoice;
+        }
+    }
+
     partial void OnWhatsAppInvoiceFormatChanged(InvoicePrintFormat value)
     {
         OnPropertyChanged(nameof(IsWhatsAppThermalFormat));
         OnPropertyChanged(nameof(IsWhatsAppA4Format));
         OnPropertyChanged(nameof(IsWhatsAppA5Format));
         OnPropertyChanged(nameof(IsWhatsAppA4CommercialFormat));
+        OnPropertyChanged(nameof(IsWhatsAppA4TaxInvoiceFormat));
     }
 
     public ObservableCollection<PrinterOption> PrinterOptions { get; } = new();
@@ -259,6 +316,16 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    public bool IsA4TaxInvoiceReceiptFormat
+    {
+        get => ReceiptPrintFormat == InvoicePrintFormat.A4TaxInvoice;
+        set
+        {
+            if (value)
+                ReceiptPrintFormat = InvoicePrintFormat.A4TaxInvoice;
+        }
+    }
+
     public bool IsCreditThermalPrintFormat
     {
         get => CreditPrintFormat == CreditPrintFormat.Thermal;
@@ -279,14 +346,42 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    public bool IsCreditNoteThermalPrintFormat
+    {
+        get => CreditNotePrintFormat == CreditNotePrintFormat.Thermal;
+        set
+        {
+            if (value)
+                CreditNotePrintFormat = CreditNotePrintFormat.Thermal;
+        }
+    }
+
+    public bool IsCreditNoteA4PrintFormat
+    {
+        get => CreditNotePrintFormat == CreditNotePrintFormat.A4;
+        set
+        {
+            if (value)
+                CreditNotePrintFormat = CreditNotePrintFormat.A4;
+        }
+    }
+
+    partial void OnCreditNotePrintFormatChanged(CreditNotePrintFormat value)
+    {
+        OnPropertyChanged(nameof(IsCreditNoteThermalPrintFormat));
+        OnPropertyChanged(nameof(IsCreditNoteA4PrintFormat));
+    }
+
     public bool IsOfficeInvoiceFormat =>
-        ReceiptPrintFormat is InvoicePrintFormat.A4 or InvoicePrintFormat.A5 or InvoicePrintFormat.A4Commercial;
+        ReceiptPrintFormat is InvoicePrintFormat.A4 or InvoicePrintFormat.A5
+            or InvoicePrintFormat.A4Commercial or InvoicePrintFormat.A4TaxInvoice;
 
     partial void OnReceiptPrintFormatChanged(InvoicePrintFormat value)
     {
         OnPropertyChanged(nameof(IsThermalReceiptFormat));
         OnPropertyChanged(nameof(IsA4ReceiptFormat));
         OnPropertyChanged(nameof(IsA4CommercialReceiptFormat));
+        OnPropertyChanged(nameof(IsA4TaxInvoiceReceiptFormat));
         OnPropertyChanged(nameof(IsA5ReceiptFormat));
         OnPropertyChanged(nameof(IsOfficeInvoiceFormat));
         OnPropertyChanged(nameof(IsA4PrePrintedSettingsVisible));
@@ -391,6 +486,7 @@ public partial class SettingsViewModel : ObservableObject
         ReceiptStoreName = s.StoreName;
         ReceiptAddress = s.Address;
         ReceiptCustomerCarePhone = s.CustomerCarePhone;
+        ReceiptCustomerCarePhone2 = s.CustomerCarePhone2;
         ReceiptGstin = s.Gstin;
         ReceiptFssaiNo = s.FssaiNo;
         ReceiptBranchCode = s.BranchCode;
@@ -398,11 +494,16 @@ public partial class SettingsViewModel : ObservableObject
         ReceiptTerms = s.TermsAndConditions;
         ReceiptPolicyLinesText = string.Join(Environment.NewLine, s.PolicyLines ?? new List<string>());
         ReceiptThankYouLine = s.ThankYouLine;
+        ReceiptBankAccountHolderName = s.BankAccountHolderName;
+        ReceiptBankAccountNumber = s.BankAccountNumber;
+        ReceiptBankIfsc = s.BankIfsc;
+        ReceiptBankBranchName = s.BankBranchName;
         ReceiptAlwaysUsePrintDialog = c.Print.AlwaysUsePrintDialog;
         ApplyPrinterFieldsFromConfig(c.Print);
         ReceiptCharWidth = c.Print.ReceiptCharWidth is >= 32 and <= 56 ? c.Print.ReceiptCharWidth : 48;
         ReceiptPrintFormat = c.Print.PrintFormat;
         CreditPrintFormat = c.Print.CreditPrintFormat;
+        CreditNotePrintFormat = c.Print.CreditNotePrintFormat;
         A4PrePrintedEnabled = c.Print.A4PrePrintedEnabled;
         A5PrePrintedEnabled = c.Print.A5PrePrintedEnabled;
         AlsoPrintThermalFirst = c.Print.AlsoPrintThermalFirst;
@@ -411,6 +512,7 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsThermalReceiptFormat));
         OnPropertyChanged(nameof(IsA4ReceiptFormat));
         OnPropertyChanged(nameof(IsA4CommercialReceiptFormat));
+        OnPropertyChanged(nameof(IsA4TaxInvoiceReceiptFormat));
         OnPropertyChanged(nameof(IsA5ReceiptFormat));
         OnPropertyChanged(nameof(IsOfficeInvoiceFormat));
         OnPropertyChanged(nameof(IsCreditThermalPrintFormat));
@@ -517,12 +619,17 @@ public partial class SettingsViewModel : ObservableObject
         c.Store.StoreName = ReceiptStoreName.Trim();
         c.Store.Address = ReceiptAddress.Trim();
         c.Store.CustomerCarePhone = ReceiptCustomerCarePhone.Trim();
+        c.Store.CustomerCarePhone2 = ReceiptCustomerCarePhone2.Trim();
         c.Store.Gstin = ReceiptGstin.Trim();
         c.Store.FssaiNo = ReceiptFssaiNo.Trim();
         c.Store.BranchCode = ReceiptBranchCode.Trim();
         c.Store.Website = ReceiptWebsite.Trim();
         c.Store.TermsAndConditions = ReceiptTerms.Trim();
         c.Store.ThankYouLine = ReceiptThankYouLine.Trim();
+        c.Store.BankAccountHolderName = ReceiptBankAccountHolderName.Trim();
+        c.Store.BankAccountNumber = ReceiptBankAccountNumber.Trim();
+        c.Store.BankIfsc = ReceiptBankIfsc.Trim();
+        c.Store.BankBranchName = ReceiptBankBranchName.Trim();
         c.Store.PolicyLines = ReceiptPolicyLinesText
             .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Trim())
@@ -545,9 +652,12 @@ public partial class SettingsViewModel : ObservableObject
         c.Print.ReceiptCharWidth = w;
         c.Print.PrintFormat = ReceiptPrintFormat;
         c.Print.CreditPrintFormat = CreditPrintFormat;
+        c.Print.CreditNotePrintFormat = CreditNotePrintFormat;
         c.Print.A4PrePrintedEnabled = A4PrePrintedEnabled;
         c.Print.A5PrePrintedEnabled = A5PrePrintedEnabled;
-        c.Print.AlsoPrintThermalFirst = ReceiptPrintFormat is InvoicePrintFormat.A4 or InvoicePrintFormat.A5 or InvoicePrintFormat.A4Commercial
+        c.Print.AlsoPrintThermalFirst =
+            (ReceiptPrintFormat is InvoicePrintFormat.A4 or InvoicePrintFormat.A5
+                or InvoicePrintFormat.A4Commercial or InvoicePrintFormat.A4TaxInvoice)
             && AlsoPrintThermalFirst;
         c.Print.A4PrePrintedLayout = A4Layout.ToSettings();
         c.Print.A5PrePrintedLayout = A5Layout.ToSettings();
@@ -557,6 +667,10 @@ public partial class SettingsViewModel : ObservableObject
         var (pushOk, pushErr) = await _services.StoreInfo.SetReceiptPrintSettingsAsync(
             _services.StoreContext.StoreId,
             payload,
+            CancellationToken.None);
+
+        var (bankOk, bankErr) = await _services.ReceiptConfigSync.PushCompanyBankDetailsAsync(
+            c.Store,
             CancellationToken.None);
 
         var (actorName, actorEmail) = StoreAuditLogService.ActorFromSession(_services.UserSession);
@@ -571,29 +685,45 @@ public partial class SettingsViewModel : ObservableObject
             {
                 { "printFormat", ReceiptPrintFormat.ToString() },
                 { "creditPrintFormat", CreditPrintFormat.ToString() },
+                { "creditNotePrintFormat", CreditNotePrintFormat.ToString() },
                 { "a4PrePrintedEnabled", A4PrePrintedEnabled },
                 { "a5PrePrintedEnabled", A5PrePrintedEnabled },
                 { "thermalPrinter", SelectedThermalPrinterFullName ?? "" },
                 { "officePrinter", SelectedOfficePrinterFullName ?? "" },
                 { "pushedToCentral", pushOk },
+                { "bankPushedToCentral", bankOk },
             },
         });
         UpdatePrinterWarning();
-        if (!pushOk && !string.IsNullOrWhiteSpace(pushErr))
+        LastActionText = ReceiptSaveStatusText(pushOk, pushErr, bankOk, bankErr);
+    }
+
+    private static string ReceiptSaveStatusText(bool pushOk, string? pushErr, bool bankOk, string? bankErr)
+    {
+        if (pushOk && bankOk)
         {
-            LastActionText =
-                "Receipt settings saved locally. Could not push to central (Central connection login required): "
+            return "Receipt print settings and bank details saved to central — formats and Tax Invoice bank details sync to all counters (printer queues stay per PC).";
+        }
+
+        if (!pushOk && !string.IsNullOrWhiteSpace(pushErr) && !bankOk && !string.IsNullOrWhiteSpace(bankErr))
+        {
+            return "Receipt settings saved locally. Could not push to central (Central connection login required): "
                 + pushErr;
         }
-        else if (pushOk)
+
+        if (!pushOk && !string.IsNullOrWhiteSpace(pushErr))
         {
-            LastActionText =
-                "Receipt print settings saved to central — formats/layouts sync to all counters (printer queues stay per PC).";
+            return "Receipt settings saved locally. Could not push print settings to central (Central connection login required): "
+                + pushErr;
         }
-        else
+
+        if (!bankOk && !string.IsNullOrWhiteSpace(bankErr))
         {
-            LastActionText = "Receipt and printer settings saved.";
+            return "Receipt print settings saved to central. Could not push bank details (Central connection login required): "
+                + bankErr;
         }
+
+        return "Receipt and printer settings saved.";
     }
 
     partial void OnSelectedThermalPrinterFullNameChanged(string? value) => UpdatePrinterWarning();
@@ -617,6 +747,25 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     public async Task PreviewReceiptSettingsAsync() =>
         await ShowReceiptSettingsPreviewAsync(isDuplicate: false);
+
+    [RelayCommand]
+    public async Task PreviewCreditNoteSettingsAsync()
+    {
+        try
+        {
+            var c = _services.ReceiptConfig.Current;
+            c.Print.CreditNotePrintFormat = CreditNotePrintFormat;
+            c.Print.ReceiptCharWidth = ReceiptCharWidth is >= 32 and <= 56 ? ReceiptCharWidth : 48;
+            var sample = SaleReturnPrintFlow.CreateSampleInput(c.Store, c.Print.ReceiptCharWidth);
+            await SaleReturnPrintFlow.ShowPreviewAsync(_services, sample, CreditNotePrintFormat);
+            LastActionText = $"Credit note preview ({CreditNotePrintFormat}).";
+        }
+        catch (Exception ex)
+        {
+            AppDialog.Show($"Credit note preview failed: {ex.Message}", "Settings",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     [RelayCommand]
     public async Task PreviewCreditReceiptSettingsAsync()
@@ -665,7 +814,8 @@ public partial class SettingsViewModel : ObservableObject
             var printFormat = ReceiptPrintFormat;
             var isA4PrePrinted = printFormat == InvoicePrintFormat.A4 && A4PrePrintedEnabled;
             var isA5PrePrinted = printFormat == InvoicePrintFormat.A5 && A5PrePrintedEnabled;
-            var isOfficeFormat = printFormat is InvoicePrintFormat.A4 or InvoicePrintFormat.A5 or InvoicePrintFormat.A4Commercial;
+            var isOfficeFormat = printFormat is InvoicePrintFormat.A4 or InvoicePrintFormat.A5
+                or InvoicePrintFormat.A4Commercial or InvoicePrintFormat.A4TaxInvoice;
             var dualPrint = isOfficeFormat && AlsoPrintThermalFirst;
             var a4Layout = A4Layout.ToSettings();
             var a5Layout = A5Layout.ToSettings();
@@ -714,6 +864,8 @@ public partial class SettingsViewModel : ObservableObject
                 ? isDuplicate ? "A4 pre-printed duplicate layout" : "A4 pre-printed test layout"
                 : isA5PrePrinted
                 ? isDuplicate ? "A5 pre-printed duplicate layout" : "A5 pre-printed test layout"
+                : printFormat == InvoicePrintFormat.A4TaxInvoice
+                    ? "A4 Tax Invoice preview"
                 : printFormat == InvoicePrintFormat.A4Commercial
                     ? "A4 commercial invoice preview"
                 : isA5
@@ -764,6 +916,9 @@ public partial class SettingsViewModel : ObservableObject
         if (printFormat == InvoicePrintFormat.A4Commercial)
             return CommercialA4InvoiceDocumentBuilder.Create(input);
 
+        if (printFormat == InvoicePrintFormat.A4TaxInvoice)
+            return TaxInvoiceA4DocumentBuilder.Create(input);
+
         var (pageW, pageH) = printFormat == InvoicePrintFormat.A5
             ? (148.0, 210.0)
             : (210.0, 297.0);
@@ -780,11 +935,16 @@ public partial class SettingsViewModel : ObservableObject
             StoreName = string.IsNullOrWhiteSpace(ReceiptStoreName) ? saved.StoreName : ReceiptStoreName.Trim(),
             Address = ReceiptAddress.Trim(),
             CustomerCarePhone = ReceiptCustomerCarePhone.Trim(),
+            CustomerCarePhone2 = ReceiptCustomerCarePhone2.Trim(),
             Gstin = ReceiptGstin.Trim(),
             StateName = saved.StateName,
             FssaiNo = ReceiptFssaiNo.Trim(),
             BranchCode = ReceiptBranchCode.Trim(),
             Website = ReceiptWebsite.Trim(),
+            BankAccountHolderName = ReceiptBankAccountHolderName.Trim(),
+            BankAccountNumber = ReceiptBankAccountNumber.Trim(),
+            BankIfsc = ReceiptBankIfsc.Trim(),
+            BankBranchName = ReceiptBankBranchName.Trim(),
             TermsAndConditions = ReceiptTerms.Trim(),
             ThankYouLine = ReceiptThankYouLine.Trim(),
             PolicyLines = ReceiptPolicyLinesText
@@ -1070,6 +1230,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         _services.PosBillingSettings.Load();
         BillingAllowDuplicatePrint = _services.PosBillingSettings.Current.AllowDuplicatePrint;
+        BillingEnableHoldBills = _services.PosBillingSettings.Current.EnableHoldBills;
         BillingPreferCentralOnline = _services.PosBillingSettings.Current.PreferCentralOnline;
         CanEditPreferCentralOnline = !_services.PosBillingSettings.IsEnvOnlineOverride;
         PreferCentralOnlineHint = _services.PosBillingSettings.IsEnvOnlineOverride
@@ -1079,6 +1240,7 @@ public partial class SettingsViewModel : ObservableObject
         BillingAllowCreditNoteRemainingCashout = _services.PosBillingSettings.Current.AllowCreditNoteRemainingCashout;
         BillingAllowMultipleReturnsPerBill = _services.PosBillingSettings.Current.AllowMultipleReturnsPerBill;
         BillingAlterationGstIncluded = _services.PosBillingSettings.Current.AlterationGstIncluded;
+        BillingPriceGstMode = _services.PosBillingSettings.Current.PriceGstMode;
         BillingLineItemDetailLevel = _services.PosBillingSettings.Current.LineItemDetailLevel;
         BillingEnableCreditBilling = _services.PosBillingSettings.Current.EnableCreditBilling;
         BillingCreditRequireCreditCustomer = _services.PosBillingSettings.Current.CreditBillingRequireCreditCustomer;
@@ -1087,6 +1249,12 @@ public partial class SettingsViewModel : ObservableObject
         BillingCreditAllowZeroAdvance = _services.PosBillingSettings.Current.CreditBillingAllowZeroAdvance;
         BillingCreditAllowPartialCollection = _services.PosBillingSettings.Current.CreditBillingAllowPartialCollection;
         BillingCreditMaxBalancePerBillText = _services.PosBillingSettings.Current.CreditBillingMaxBalancePerBill.ToString("0.##");
+        BillingGoingOutOfStockMatchQtyText = _services.PosBillingSettings.Current.GoingOutOfStockMatchQty.ToString("0.##");
+        BillingEnableCardCharge = _services.PosBillingSettings.Current.EnableCardCharge;
+        BillingCardChargePercentText = _services.PosBillingSettings.Current.CardChargePercent.ToString("0.##");
+        BillingCardChargeFlatAmountText = _services.PosBillingSettings.Current.CardChargeFlatAmount.ToString("0.##");
+        BillingEnableGstinLookup = _services.PosBillingSettings.Current.EnableGstinLookup;
+        BillingDefaultStateName = IndianStates.Canonical(_services.PosBillingSettings.Current.DefaultStateName);
 
         LoadCounterScreenAccessEditor();
 
@@ -1120,6 +1288,7 @@ public partial class SettingsViewModel : ObservableObject
                 Barcodes = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.Barcodes), counter),
                 Dashboard = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.Dashboard), counter),
                 Analytics = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.Analytics), counter),
+                CustomerBillingReport = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.CustomerBillingReport), counter),
                 OnlineSales = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.OnlineSales), counter),
                 CreditBills = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.CreditBills), counter),
                 Customers = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.Customers), counter),
@@ -1127,6 +1296,7 @@ public partial class SettingsViewModel : ObservableObject
                 Ledger = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.Ledger), counter),
                 Returns = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.Returns), counter),
                 BillLookup = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.BillLookup), counter),
+                OutboundDispatch = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.OutboundDispatch), counter),
                 DayClose = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.DayClose), counter),
                 Duplicate = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.Duplicate), counter),
                 Adjustments = access.IsCounterAllowed(nameof(CounterScreenAccessSettings.Adjustments), counter),
@@ -1163,6 +1333,7 @@ public partial class SettingsViewModel : ObservableObject
             Salesman = true,
             Returns = true,
             BillLookup = true,
+            OutboundDispatch = true,
             DayClose = true,
             Duplicate = true,
             Adjustments = true,
@@ -1187,6 +1358,8 @@ public partial class SettingsViewModel : ObservableObject
             CounterScreenAccessRows.Where(r => r.Dashboard).Select(r => r.PosCounter));
         access.SetAllowed(nameof(CounterScreenAccessSettings.Analytics),
             CounterScreenAccessRows.Where(r => r.Analytics).Select(r => r.PosCounter));
+        access.SetAllowed(nameof(CounterScreenAccessSettings.CustomerBillingReport),
+            CounterScreenAccessRows.Where(r => r.CustomerBillingReport).Select(r => r.PosCounter));
         access.SetAllowed(nameof(CounterScreenAccessSettings.OnlineSales),
             CounterScreenAccessRows.Where(r => r.OnlineSales).Select(r => r.PosCounter));
         access.SetAllowed(nameof(CounterScreenAccessSettings.CreditBills),
@@ -1201,6 +1374,8 @@ public partial class SettingsViewModel : ObservableObject
             CounterScreenAccessRows.Where(r => r.Returns).Select(r => r.PosCounter));
         access.SetAllowed(nameof(CounterScreenAccessSettings.BillLookup),
             CounterScreenAccessRows.Where(r => r.BillLookup).Select(r => r.PosCounter));
+        access.SetAllowed(nameof(CounterScreenAccessSettings.OutboundDispatch),
+            CounterScreenAccessRows.Where(r => r.OutboundDispatch).Select(r => r.PosCounter));
         access.SetAllowed(nameof(CounterScreenAccessSettings.DayClose),
             CounterScreenAccessRows.Where(r => r.DayClose).Select(r => r.PosCounter));
         access.SetAllowed(nameof(CounterScreenAccessSettings.Duplicate),
@@ -1231,14 +1406,19 @@ public partial class SettingsViewModel : ObservableObject
         decimal.TryParse(BillingCreditMinAdvancePercentText, out var minPct);
         decimal.TryParse(BillingCreditMinAdvanceAmountText, out var minAmt);
         decimal.TryParse(BillingCreditMaxBalancePerBillText, out var maxBal);
+        decimal.TryParse(BillingGoingOutOfStockMatchQtyText, out var matchQty);
+        decimal.TryParse(BillingCardChargePercentText, out var cardChargePct);
+        decimal.TryParse(BillingCardChargeFlatAmountText, out var cardChargeFlat);
         var previousOnlineMode = _services.PosBillingSettings.Current.PreferCentralOnline;
         _services.PosBillingSettings.Update(s =>
         {
             s.AllowDuplicatePrint = BillingAllowDuplicatePrint;
+            s.EnableHoldBills = BillingEnableHoldBills;
             s.ConfirmDuplicateProductAdd = BillingConfirmDuplicateProductAdd;
             s.AllowCreditNoteRemainingCashout = BillingAllowCreditNoteRemainingCashout;
             s.AllowMultipleReturnsPerBill = BillingAllowMultipleReturnsPerBill;
             s.AlterationGstIncluded = BillingAlterationGstIncluded;
+            s.PriceGstMode = BillingPriceGstMode;
             s.LineItemDetailLevel = BillingLineItemDetailLevel;
             s.EnableCreditBilling = BillingEnableCreditBilling;
             s.CreditBillingRequireCreditCustomer = BillingCreditRequireCreditCustomer;
@@ -1247,6 +1427,12 @@ public partial class SettingsViewModel : ObservableObject
             s.CreditBillingAllowZeroAdvance = BillingCreditAllowZeroAdvance;
             s.CreditBillingAllowPartialCollection = BillingCreditAllowPartialCollection;
             s.CreditBillingMaxBalancePerBill = Math.Max(0m, maxBal);
+            s.GoingOutOfStockMatchQty = Math.Max(0m, matchQty);
+            s.EnableCardCharge = BillingEnableCardCharge;
+            s.CardChargePercent = Math.Max(0m, cardChargePct);
+            s.CardChargeFlatAmount = Math.Max(0m, cardChargeFlat);
+            s.EnableGstinLookup = BillingEnableGstinLookup;
+            s.DefaultStateName = IndianStates.Canonical(BillingDefaultStateName);
             if (ShowCounterScreenAccessEditor)
                 ApplyCounterScreenAccessToDocument(s);
         });
@@ -1294,10 +1480,12 @@ public partial class SettingsViewModel : ObservableObject
                 { "preferCentralOnlineFromEnv", _services.PosBillingSettings.IsEnvOnlineOverride },
                 { "billingSettingsPushedToCentral", pushOk },
                 { "allowDuplicatePrint", BillingAllowDuplicatePrint },
+                { "enableHoldBills", BillingEnableHoldBills },
                 { "confirmDuplicateProductAdd", BillingConfirmDuplicateProductAdd },
                 { "allowCreditNoteRemainingCashout", BillingAllowCreditNoteRemainingCashout },
                 { "allowMultipleReturnsPerBill", BillingAllowMultipleReturnsPerBill },
                 { "alterationGstIncluded", BillingAlterationGstIncluded },
+                { "priceGstMode", BillingPriceGstMode.ToString() },
                 { "lineItemDetailLevel", BillingLineItemDetailLevel.ToString() },
                 { "enableCreditBilling", BillingEnableCreditBilling },
                 { "creditBillingRequireCreditCustomer", BillingCreditRequireCreditCustomer },
@@ -1306,6 +1494,12 @@ public partial class SettingsViewModel : ObservableObject
                 { "creditBillingAllowZeroAdvance", BillingCreditAllowZeroAdvance },
                 { "creditBillingAllowPartialCollection", BillingCreditAllowPartialCollection },
                 { "creditBillingMaxBalancePerBill", (double)Math.Max(0m, maxBal) },
+                { "goingOutOfStockMatchQty", (double)Math.Max(0m, matchQty) },
+                { "enableCardCharge", BillingEnableCardCharge },
+                { "cardChargePercent", (double)Math.Max(0m, cardChargePct) },
+                { "cardChargeFlatAmount", (double)Math.Max(0m, cardChargeFlat) },
+                { "enableGstinLookup", BillingEnableGstinLookup },
+                { "defaultStateName", IndianStates.Canonical(BillingDefaultStateName) },
             },
         });
         if (!pushOk && !string.IsNullOrWhiteSpace(pushErr))
@@ -1471,6 +1665,7 @@ public partial class SettingsViewModel : ObservableObject
             InvoicePrintFormat.A4 => "A4",
             InvoicePrintFormat.A5 => "A5",
             InvoicePrintFormat.A4Commercial => "A4 commercial",
+            InvoicePrintFormat.A4TaxInvoice => "A4 Tax Invoice",
             _ => "Thermal",
         };
         WhatsAppTemplateSummary = string.IsNullOrWhiteSpace(settings.TemplateName)

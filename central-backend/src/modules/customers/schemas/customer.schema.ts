@@ -22,9 +22,33 @@ export class Customer {
   @Prop({ index: true })
   email?: string;
 
+  @ApiProperty({
+    required: false,
+    enum: ['registered', 'unregistered'],
+    description: 'GST registered customers carry a GSTIN; unregistered customers may carry Aadhaar/PAN KYC.',
+  })
+  @Prop({ enum: ['registered', 'unregistered'], index: true })
+  customerType?: string;
+
   @ApiProperty({ required: false })
   @Prop()
   gstin?: string;
+
+  @ApiProperty({ required: false, default: false, description: 'True when the GSTIN was confirmed by the GST lookup.' })
+  @Prop({ default: false })
+  gstinValidated?: boolean;
+
+  @ApiProperty({ required: false })
+  @Prop()
+  gstinValidatedAt?: Date;
+
+  @ApiProperty({ required: false, enum: ['aadhaar', 'pan'] })
+  @Prop({ enum: ['aadhaar', 'pan'] })
+  kycType?: string;
+
+  @ApiProperty({ required: false, description: 'Aadhaar (12 digits) or PAN. Masked in list responses.' })
+  @Prop()
+  kycNumber?: string;
 
   @ApiProperty({ required: false })
   @Prop()

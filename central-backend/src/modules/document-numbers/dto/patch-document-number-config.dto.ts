@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 const undefinedIfNull = ({ value }: { value: unknown }) => (value === null ? undefined : value);
 
@@ -36,6 +36,29 @@ export class PatchDocumentNumberConfigDto {
   @IsInt()
   @Min(1)
   startFrom?: number;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Force the counter back to startFrom even if startFrom is unchanged. Lowering startFrom resets automatically. Use with care: existing numbers can repeat.',
+    example: false,
+  })
+  @Transform(undefinedIfNull)
+  @IsOptional()
+  @IsBoolean()
+  resetSequence?: boolean;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Bill number pattern. Tokens: {prefix} {yyyyMMdd} {store} {pos} {seq}. {seq} is required.',
+    example: '{prefix}{yyyyMMdd}-{store}-{pos}-{seq}',
+  })
+  @Transform(undefinedIfNull)
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  pattern?: string;
 
   @ApiProperty({ required: false })
   @Transform(undefinedIfNull)

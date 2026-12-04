@@ -61,13 +61,24 @@ export class StorePosController {
   @ApiQuery({ name: 'storeCode', required: true })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'creditBillingOnly', required: false })
   async listBills(
     @Query('storeCode') storeCode: string,
     @Query('search') search?: string,
     @Query('limit') limit?: string,
+    @Query('creditBillingOnly') creditBillingOnly?: string,
   ) {
     const parsed = limit ? Number(limit) : 50;
-    return await this.storePosQuery.listBills(storeCode, search, Number.isFinite(parsed) ? parsed : 50);
+    const creditOnly =
+      creditBillingOnly === '1' ||
+      creditBillingOnly === 'true' ||
+      creditBillingOnly === 'yes';
+    return await this.storePosQuery.listBills(
+      storeCode,
+      search,
+      Number.isFinite(parsed) ? parsed : 50,
+      creditOnly,
+    );
   }
 
   @Get('bills/:billNo')
@@ -205,6 +216,11 @@ export class StorePosController {
       status,
       limit: Number.isFinite(parsed) ? parsed : 100,
     });
+  }
+
+  @Get('document-number-config/bill_no')
+  async billNumberConfig() {
+    return await this.storePosQuery.getBillNumberConfig();
   }
 
   @Post('next-number')
@@ -379,6 +395,35 @@ export class StorePosController {
       expenseNo,
       write.payload ?? {},
     );
+  }
+
+  /** Compatibility wrapper used by current WPF; persisted as the canonical dispatch charge event. */
+  @Post('dispatch-charges')
+  async createDispatchCharge(@Body() body: StorePosWriteBody) {
+    const write = requireWriteBody(body);
+    return this.storePos.applyEvent({
+      type: 'OutboundDispatchChargeReceived',
+      storeId: write.storeId,
+      deviceId: write.deviceId,
+      payload: write.payload ?? {},
+      ...(write.eventId ? { eventId: write.eventId } : {}),
+    });
+  }
+
+  /** Compatibility wrapper for WPF receipt reversal outbox records. */
+  @Post('dispatch-charges/:receiptNo/void')
+  async voidDispatchCharge(
+    @Param('receiptNo') receiptNo: string,
+    @Body() body: StorePosWriteBody,
+  ) {
+    const write = requireWriteBody(body);
+    return this.storePos.applyEvent({
+      type: 'DispatchChargeVoided',
+      storeId: write.storeId,
+      deviceId: write.deviceId,
+      payload: { ...(write.payload ?? {}), receiptNo },
+      ...(write.eventId ? { eventId: write.eventId } : {}),
+    });
   }
 
   @Post('bills/:billNo/cod-payment')

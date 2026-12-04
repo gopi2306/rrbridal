@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { FilterQuery, Model, SortOrder } from 'mongoose';
+import { FilterQuery, Model, SortOrder, UpdateQuery } from 'mongoose';
+import { presentCustomer, resolveCompliance } from './customer-compliance.util';
 import { CustomerCodeGenerator } from './customer-code.generator';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { FilterCustomerDto } from './dto/filter-customer.dto';
@@ -82,16 +83,31 @@ export class CustomersService {
     return null;
   }
 
+  /** Full record (KYC number unmasked) for the customer detail / edit screen. */
   async findById(id: string) {
     const doc = await this.customerModel.findById(id).lean();
     if (!doc) throw new NotFoundException('Customer not found');
-    return doc;
+    return presentCustomer(doc, { maskKyc: false });
   }
 
   async update(id: string, dto: UpdateCustomerDto) {
-    const doc = await this.customerModel.findByIdAndUpdate(id, { $set: dto }, { new: true }).lean();
+    const existing = await this.customerModel.findById(id).lean();
+    if (!existing) throw new NotFoundException('Customer not found');
+
+    const { customerType, gstin, gstinValidated, kycType, kycNumber, ...rest } = dto;
+    const compliance = resolveCompliance(
+      { customerType, gstin, gstinValidated, kycType, kycNumber },
+      existing,
+    );
+
+    const update: UpdateQuery<CustomerDocument> = { $set: { ...rest, ...compliance.set } };
+    if (compliance.unset.length > 0) {
+      update.$unset = Object.fromEntries(compliance.unset.map((key) => [key, ''])) as Record<string, ''>;
+    }
+
+    const doc = await this.customerModel.findByIdAndUpdate(id, update, { new: true }).lean();
     if (!doc) throw new NotFoundException('Customer not found');
-    return doc;
+    return presentCustomer(doc, { maskKyc: false });
   }
 
   async list(params: { search?: string; phone?: string }) {
@@ -105,7 +121,8 @@ export class CustomersService {
         { customerCode: { $regex: params.search, $options: 'i' } },
       ];
     }
-    return await this.customerModel.find(filter).sort({ updatedAt: -1 }).limit(200).lean();
+    const docs = await this.customerModel.find(filter).sort({ updatedAt: -1 }).limit(200).lean();
+    return docs.map((d) => presentCustomer(d, { maskKyc: true }));
   }
 
   async filter(dto: FilterCustomerDto) {
@@ -159,7 +176,7 @@ export class CustomersService {
     ]);
 
     return {
-      data,
+      data: data.map((d) => presentCustomer(d, { maskKyc: true })),
       total,
       page,
       limit,
@@ -168,7 +185,7 @@ export class CustomersService {
   }
 
   private async createOrUpsert(dto: CreateCustomerDto): Promise<{ created: boolean; customer: unknown }> {
-    const normalized = this.normalizeDto(dto);
+    let normalized = this.normalizeDto(dto);
     const phone = normalized.phone;
 
     if (phone) {
@@ -192,6 +209,9 @@ export class CustomersService {
     }
 
     const resolvedCode = customerCode ?? (await this.customerCodeGenerator.allocateNextAsync());
+    const { customerType, gstin, gstinValidated, kycType, kycNumber, ...baseFields } = normalized;
+    const compliance = resolveCompliance({ customerType, gstin, gstinValidated, kycType, kycNumber });
+    normalized = { ...baseFields, ...compliance.set } as CreateCustomerDto;
 
     try {
       const customer = await this.customerModel.create({
@@ -235,6 +255,13 @@ export class CustomersService {
 
     const gstin = trim(dto.gstin);
     if (gstin) normalized.gstin = gstin;
+
+    // Compliance fields pass through untouched; resolveCompliance() validates them with the
+    // existing record (update) or from scratch (create).
+    if (dto.customerType !== undefined) normalized.customerType = dto.customerType;
+    if (dto.gstinValidated !== undefined) normalized.gstinValidated = dto.gstinValidated;
+    if (dto.kycType !== undefined) normalized.kycType = dto.kycType;
+    if (dto.kycNumber !== undefined) normalized.kycNumber = dto.kycNumber;
 
     const addressLine1 = trim(dto.addressLine1);
     if (addressLine1) normalized.addressLine1 = addressLine1;

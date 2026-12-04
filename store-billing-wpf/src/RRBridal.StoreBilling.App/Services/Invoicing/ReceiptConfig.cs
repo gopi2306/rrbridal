@@ -9,10 +9,18 @@ public enum InvoicePrintFormat
     A4,
     A5,
     A4Commercial,
+    A4TaxInvoice,
 }
 
 /// <summary>Print format for credit bill invoices and balance-collection receipts only.</summary>
 public enum CreditPrintFormat
+{
+    Thermal,
+    A4,
+}
+
+/// <summary>Print format for credit notes (sales return / credit note receipts and their duplicates).</summary>
+public enum CreditNotePrintFormat
 {
     Thermal,
     A4,
@@ -42,6 +50,9 @@ public sealed class StoreProfile
 
     public string CustomerCarePhone { get; set; } = "";
 
+    /// <summary>Second store mobile printed on invoices (Mobile No. 2).</summary>
+    public string CustomerCarePhone2 { get; set; } = "";
+
     public string Gstin { get; set; } = "";
 
     public string StateName { get; set; } = "";
@@ -51,6 +62,18 @@ public sealed class StoreProfile
     public string BranchCode { get; set; } = "";
 
     public string Website { get; set; } = "";
+
+    /// <summary>Printed on A4 Tax Invoice bank details box only.</summary>
+    public string BankAccountHolderName { get; set; } = "";
+
+    /// <summary>Printed on A4 Tax Invoice bank details box only.</summary>
+    public string BankAccountNumber { get; set; } = "";
+
+    /// <summary>Printed on A4 Tax Invoice bank details box only.</summary>
+    public string BankIfsc { get; set; } = "";
+
+    /// <summary>Printed on A4 Tax Invoice bank details box only.</summary>
+    public string BankBranchName { get; set; } = "";
 
     public string TermsAndConditions { get; set; } =
         "Goods once sold are subject to store policy. Please verify bill before leaving.";
@@ -93,6 +116,9 @@ public sealed class ReceiptPrintSettings
     /// <summary>A4 or thermal for Bill on credit and Credit Bills balance receipts.</summary>
     public CreditPrintFormat CreditPrintFormat { get; set; } = CreditPrintFormat.Thermal;
 
+    /// <summary>Thermal (80mm) or A4 template for credit notes / sales return receipts.</summary>
+    public CreditNotePrintFormat CreditNotePrintFormat { get; set; } = CreditNotePrintFormat.Thermal;
+
     public string? CentralPrinterHint { get; set; }
 
     public string? CentralPrinterModel { get; set; }
@@ -103,7 +129,7 @@ public sealed class ReceiptPrintSettings
     /// <summary>When A5 format: print data values only on pre-printed stationery.</summary>
     public bool A5PrePrintedEnabled { get; set; }
 
-    /// <summary>When PrintFormat is A4, A4Commercial, or A5: also print 80mm thermal receipt before the invoice.</summary>
+    /// <summary>When PrintFormat is A4, A4Commercial, A4TaxInvoice, or A5: also print 80mm thermal receipt before the invoice.</summary>
     public bool AlsoPrintThermalFirst { get; set; }
 
     /// <summary>mm alignment and font for A4 Bilal pre-printed value-only mode.</summary>

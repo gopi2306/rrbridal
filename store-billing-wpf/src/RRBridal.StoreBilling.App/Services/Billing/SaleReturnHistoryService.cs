@@ -154,7 +154,10 @@ public sealed class SaleReturnHistoryService
         return map;
     }
 
-    public static bool HasRemainingReturnableQty(BsonDocument billDoc, IReadOnlyDictionary<int, decimal> priorByLine)
+    public static bool HasRemainingReturnableQty(
+        BsonDocument billDoc,
+        IReadOnlyDictionary<int, decimal> priorByLine,
+        bool allowPartialReturns = true)
     {
         if (!billDoc.Contains("lines") || !billDoc["lines"].IsBsonArray)
             return false;
@@ -164,16 +167,26 @@ public sealed class SaleReturnHistoryService
             var lineNo = lineBson.GetValue("lineNo", 0).ToInt32();
             var originalQty = (decimal)lineBson.GetValue("qty", 0).ToDouble();
             priorByLine.TryGetValue(lineNo, out var prior);
-            if (originalQty - prior > 0)
+            if (IsLineReturnable(originalQty, prior, allowPartialReturns))
                 return true;
         }
 
         return false;
     }
 
+    /// <summary>
+    /// Partial returns: any remaining quantity can be returned again.
+    /// One-time returns: a line that already has any returned quantity cannot be returned again.
+    /// </summary>
+    public static bool IsLineReturnable(decimal originalQty, decimal priorQty, bool allowPartialReturns) =>
+        allowPartialReturns
+            ? originalQty - priorQty > 0
+            : priorQty <= 0 && originalQty > 0;
+
     public async Task<bool> HasRemainingReturnableQtyAsync(
         string storeId,
         BsonDocument billDoc,
+        bool allowPartialReturns = true,
         CancellationToken ct = default)
     {
         var billNo = billDoc.GetValue("billNo", "").AsString;
@@ -181,7 +194,7 @@ public sealed class SaleReturnHistoryService
             return false;
 
         var prior = await GetPreviouslyReturnedQtyByLineAsync(storeId, billNo, ct);
-        return HasRemainingReturnableQty(billDoc, prior);
+        return HasRemainingReturnableQty(billDoc, prior, allowPartialReturns);
     }
 
     private async Task<List<BsonDocument>> ListCentralReturnsAsync(string originalBillNo, CancellationToken ct)

@@ -49,9 +49,12 @@ public static class InvoiceDocumentFactory
         if (format == InvoicePrintFormat.A4Commercial)
             return CommercialA4InvoiceDocumentBuilder.Create(input);
 
+        if (format == InvoicePrintFormat.A4TaxInvoice)
+            return TaxInvoiceA4DocumentBuilder.Create(input);
+
         var (pageW, pageH) = format == InvoicePrintFormat.A5
             ? (148.0, 210.0)
             : (210.0, 297.0);
-        return A4InvoiceDocumentBuilder.Create(input, assets, pageW, pageH, linesPerPage: 10, a5Layout: null);
+        return A4InvoiceDocumentBuilder.Create(input, assets, pageW, pageH, linesPerPage: RetailInvoiceLayout.LinesPerPage, a5Layout: null);
     }
 }

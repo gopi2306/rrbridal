@@ -50,6 +50,8 @@ public partial class SaleReturnViewModel : ObservableObject
     private bool _legacyPhoneCaptureInProgress;
     private bool _legacyPhoneWasComplete;
     private string _lastCommittedLegacyPhoneNorm = "";
+    private string _loadedLegacyCustomerCode = "";
+    private string _loadedLegacyPhoneNorm = "";
 
     [ObservableProperty] private string _originalBillNo = "";
     [ObservableProperty] private string _searchCustomerName = "";
@@ -89,11 +91,24 @@ public partial class SaleReturnViewModel : ObservableObject
 
     public string ReturnAlreadyPostedMessage =>
         AllowMultipleReturnsPerBill()
-            ? "Some items on this bill were already returned. Only remaining quantity can be returned."
-            : "A return is already posted for this bill. View the return summary in View Bill mode.";
+            ? "All items on this bill have already been returned."
+            : "Each product on this bill has already been returned once.";
+
+    /// <summary>When true, return quantity is the full product quantity and cannot be edited.</summary>
+    public bool LockReturnQty => !AllowMultipleReturnsPerBill();
 
     private bool AllowMultipleReturnsPerBill() =>
         _services.PosBillingSettings.Current.AllowMultipleReturnsPerBill;
+
+    public void ApplyReturnPolicy()
+    {
+        var allowPartial = AllowMultipleReturnsPerBill();
+        foreach (var line in ReturnLines)
+            line.ApplyReturnPolicy(allowPartial);
+        OnPropertyChanged(nameof(LockReturnQty));
+        OnPropertyChanged(nameof(ReturnAlreadyPostedMessage));
+        OnPropertyChanged(nameof(HasReturnableLines));
+    }
 
     public ObservableCollection<SaleReturnLineItem> ReturnLines { get; } = new();
     public ObservableCollection<SaleExchangeLineItem> ExchangeLines { get; } = new();
@@ -129,7 +144,9 @@ public partial class SaleReturnViewModel : ObservableObject
         _services = services;
         _customerLookup = new CustomerLookupService(services.LocalDb, services.CentralApi, services.CentralMode);
         _customerRegistration = new CustomerRegistrationService(services.LocalDb, services.CentralApi, services.StoreContext, services.CentralMode);
-        _customerCodeGenerator = new CustomerCodeGenerator(services.LocalDb);
+        _customerCodeGenerator = new CustomerCodeGenerator(
+            services.LocalDb,
+            () => services.CentralMode.IsOnlineMode);
         _ = AssignReturnNoAsync();
         LegacyReturnLines.CollectionChanged += (_, e) =>
         {
@@ -245,6 +262,10 @@ public partial class SaleReturnViewModel : ObservableObject
         var norm = PhoneMatchHelper.NormalizePhone(value);
         if (norm != _lastCommittedLegacyPhoneNorm)
             _lastCommittedLegacyPhoneNorm = "";
+
+        // The customer code belongs to the looked-up phone; drop it (but keep the name) while the phone differs.
+        if (!_suppressLegacyPhoneAutoSearch && _loadedLegacyPhoneNorm.Length > 0)
+            LegacyCustomerCode = norm == _loadedLegacyPhoneNorm ? _loadedLegacyCustomerCode : "";
 
         var isComplete = PhoneMatchHelper.IsPhoneLikeQuery((value ?? "").Trim());
         if (isComplete && !_legacyPhoneWasComplete)
@@ -413,7 +434,9 @@ public partial class SaleReturnViewModel : ObservableObject
                 initialName,
                 existingMatch: null,
                 isNewCustomer: isNewCustomer,
-                exactMatchCount: 0)
+                exactMatchCount: 0,
+                gstinLookup: _services.GstinLookup,
+                defaultState: _services.DefaultStateName)
             {
                 Owner = Application.Current.MainWindow
             };
@@ -432,16 +455,8 @@ public partial class SaleReturnViewModel : ObservableObject
                 return true;
             }
 
-            var name = dlg.CustomerName.Trim();
-            var mobile = dlg.MobileNo.Trim();
-
             var code = await _customerCodeGenerator.NextAsync();
-            var reg = await _customerRegistration.RegisterAsync(new CustomerRegistrationPayload
-            {
-                CustomerCode = code,
-                CustomerName = name,
-                Mobile = mobile,
-            });
+            var reg = await _customerRegistration.RegisterAsync(dlg.ToPayload(code));
 
             ApplyLegacyCustomerRegistration(reg);
 
@@ -470,8 +485,15 @@ public partial class SaleReturnViewModel : ObservableObject
         }
 
         _lastCommittedLegacyPhoneNorm = PhoneMatchHelper.NormalizePhone(match.Phone);
+        RememberLoadedLegacyCustomer();
         _legacyPhoneWasComplete = PhoneMatchHelper.IsPhoneLikeQuery(LegacyCustomerPhone);
         StatusMessage = $"Customer loaded: {LegacyCustomerName.Trim()}. Enter invoice details and press Start return.";
+    }
+
+    private void RememberLoadedLegacyCustomer()
+    {
+        _loadedLegacyCustomerCode = LegacyCustomerCode;
+        _loadedLegacyPhoneNorm = PhoneMatchHelper.NormalizePhone(LegacyCustomerPhone);
     }
 
     private void ApplyLegacyCustomerRegistration(CustomerRegistrationResult result)
@@ -489,6 +511,7 @@ public partial class SaleReturnViewModel : ObservableObject
         }
 
         _lastCommittedLegacyPhoneNorm = PhoneMatchHelper.NormalizePhone(result.CustomerPhone);
+        RememberLoadedLegacyCustomer();
         _legacyPhoneWasComplete = PhoneMatchHelper.IsPhoneLikeQuery(LegacyCustomerPhone);
         StatusMessage = $"New customer saved: {result.CustomerName.Trim()}. Enter invoice details and press Start return.";
     }
@@ -696,73 +719,25 @@ public partial class SaleReturnViewModel : ObservableObject
         }
 
         var billNo = doc.GetValue("billNo", "").AsString;
-        if (!skipDuplicateChecks)
+        var allowMultiple = AllowMultipleReturnsPerBill();
+        var priorByLine = await _services.SaleReturnHistory.GetPreviouslyReturnedQtyByLineAsync(
+            _services.StoreContext.StoreId, billNo);
+        if (!skipDuplicateChecks &&
+            !SaleReturnHistoryService.HasRemainingReturnableQty(doc, priorByLine, allowMultiple))
         {
-            var allowMultiple = AllowMultipleReturnsPerBill();
-            if (!allowMultiple)
-            {
-                var existingReturn = await _services.SaleReturnHistory.FindFirstPostedReturnForBillAsync(
-                    _services.StoreContext.StoreId, billNo);
-                if (existingReturn != null)
-                {
-                    AppDialog.Show(
-                        BuildDuplicateReturnMessage(billNo, existingReturn),
-                        "Sale Return",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-                    return false;
-                }
-
-                var existingCreditNote = await FindCreditNoteForBillAsync(billNo);
-                if (existingCreditNote != null)
-                {
-                    AppDialog.Show(
-                        BuildDuplicateCreditNoteMessage(billNo, existingCreditNote),
-                        "Sale Return",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-                    return false;
-                }
-            }
-            else
-            {
-                var priorByLine = await _services.SaleReturnHistory.GetPreviouslyReturnedQtyByLineAsync(
-                    _services.StoreContext.StoreId, billNo);
-                if (!SaleReturnHistoryService.HasRemainingReturnableQty(doc, priorByLine))
-                {
-                    AppDialog.Show(
-                        "All items on this bill have already been returned.",
-                        "Sale Return",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-                    return false;
-                }
-            }
+            AppDialog.Show(
+                allowMultiple
+                    ? "All items on this bill have already been returned."
+                    : "Each product on this bill has already been returned once.",
+                "Sale Return",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return false;
         }
 
         OriginalBillNo = billNo;
-        await LoadBillFromDocumentAsync(doc, skipDuplicateChecks);
-        return true;
-    }
-
-    private async Task LoadBillFromDocumentAsync(BsonDocument doc, bool skipDuplicateChecks)
-    {
-        IReadOnlyDictionary<int, decimal> priorByLine = new Dictionary<int, decimal>();
-        if (!skipDuplicateChecks && AllowMultipleReturnsPerBill())
-        {
-            var billNo = doc.GetValue("billNo", "").AsString;
-            priorByLine = await _services.SaleReturnHistory.GetPreviouslyReturnedQtyByLineAsync(
-                _services.StoreContext.StoreId, billNo);
-        }
-
         LoadBillFromDocument(doc, priorByLine);
-    }
-
-    private static string BuildDuplicateReturnMessage(string billNo, BsonDocument existingReturn)
-    {
-        var returnNo = existingReturn.GetValue("returnNo", "").AsString;
-        var returnNoText = string.IsNullOrWhiteSpace(returnNo) ? "" : $" (Return No: {returnNo})";
-        return $"A return has already been posted for bill {billNo}{returnNoText}.\n\nOnly one return is allowed per bill.";
+        return true;
     }
 
     private Task<CustomerCreditNoteRecord?> FindCreditNoteForBillAsync(string billNo) =>
@@ -796,6 +771,7 @@ public partial class SaleReturnViewModel : ObservableObject
                 priorByLine.TryGetValue(lineNo, out var priorReturned);
                 var item = new SaleReturnLineItem
                 {
+                    AllowPartialQty = AllowMultipleReturnsPerBill(),
                     LineNo = lineNo,
                     ProductCode = lineBson.GetValue("sku", "").AsString,
                     Description = lineBson.GetValue("description", "").AsString,
@@ -813,10 +789,12 @@ public partial class SaleReturnViewModel : ObservableObject
             }
         }
 
-        ShowPriorReturnQty = AllowMultipleReturnsPerBill() && ReturnLines.Any(l => l.PreviouslyReturnedQty > 0);
+        ShowPriorReturnQty = ReturnLines.Any(l => l.PreviouslyReturnedQty > 0);
         BillLoaded = true;
         NotifySearchResultsChanged();
         OnPropertyChanged(nameof(HasReturnableLines));
+        OnPropertyChanged(nameof(LockReturnQty));
+        OnPropertyChanged(nameof(ReturnAlreadyPostedMessage));
         RecalculateTotals();
     }
 
@@ -1154,27 +1132,35 @@ public partial class SaleReturnViewModel : ObservableObject
         }
 
         var allowMultiple = AllowMultipleReturnsPerBill();
-        if (!allowMultiple)
+        var priorByLine = await _services.SaleReturnHistory.GetPreviouslyReturnedQtyByLineAsync(
+            _services.StoreContext.StoreId, OriginalBillNo.Trim());
+        foreach (var line in selected)
         {
-            var existingReturn = await _services.SaleReturnHistory.FindFirstPostedReturnForBillAsync(
-                _services.StoreContext.StoreId, OriginalBillNo.Trim());
-            if (existingReturn != null)
+            priorByLine.TryGetValue(line.LineNo, out var prior);
+            if (!allowMultiple)
             {
-                AppDialog.Show(
-                    BuildDuplicateReturnMessage(OriginalBillNo.Trim(), existingReturn),
-                    "Sale Return",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
+                if (prior > 0)
+                {
+                    AppDialog.Show(
+                        $"Product {line.ProductCode} on line {line.LineNo} was already returned once.",
+                        "Sale Return",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                if (line.ReturnQty != line.OriginalQty)
+                {
+                    AppDialog.Show(
+                        $"Product {line.ProductCode} on line {line.LineNo} must be returned for its full quantity ({line.OriginalQty:N2}).",
+                        "Sale Return",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
             }
-        }
-        else
-        {
-            var priorByLine = await _services.SaleReturnHistory.GetPreviouslyReturnedQtyByLineAsync(
-                _services.StoreContext.StoreId, OriginalBillNo.Trim());
-            foreach (var line in selected)
+            else
             {
-                priorByLine.TryGetValue(line.LineNo, out var prior);
                 var maxQty = Math.Max(0, line.OriginalQty - prior);
                 if (line.ReturnQty > maxQty)
                 {
@@ -1196,20 +1182,6 @@ public partial class SaleReturnViewModel : ObservableObject
         {
             AppDialog.Show(dayBlock, "Sale Return", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
-        }
-
-        if (ReturnMode == ReturnMode.CreditNote && !allowMultiple)
-        {
-            var existingCreditNote = await FindCreditNoteForBillAsync(OriginalBillNo.Trim());
-            if (existingCreditNote != null)
-            {
-                AppDialog.Show(
-                    BuildDuplicateCreditNoteMessage(OriginalBillNo.Trim(), existingCreditNote),
-                    "Sale Return",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
         }
 
         try
@@ -1428,12 +1400,14 @@ public partial class SaleReturnViewModel : ObservableObject
                 await _services.ProductCatalog.DecrementStockBySkuAsync(line.ProductCode, line.Qty);
 
             string? createdCreditNoteNo = null;
+            var creditNoteUpdated = false;
             var creditNoteWarning = "";
             if (ReturnMode == ReturnMode.CreditNote && creditBalance > 0)
             {
                 var existingCn = await FindCreditNoteForBillAsync(OriginalBillNo.Trim());
-                if (existingCn != null && allowMultiple)
+                if (existingCn != null)
                 {
+                    creditNoteUpdated = true;
                     createdCreditNoteNo = await _services.CustomerCreditNotes.AddCreditFromReturnAsync(
                         existingCn.CreditNoteNo,
                         ReturnNo,
@@ -1496,7 +1470,11 @@ public partial class SaleReturnViewModel : ObservableObject
                 ? $"Exchange {ReturnNo} posted."
                 : $"Return {ReturnNo} posted. Mode: {modeText}.";
             if (!string.IsNullOrEmpty(createdCreditNoteNo))
-                successBody += $"\n\n{createdCreditNoteNo} created for customer (₹ {creditBalance:N2} redeemable on billing).";
+            {
+                successBody += creditNoteUpdated
+                    ? $"\n\n{createdCreditNoteNo} updated with ₹ {creditBalance:N2} from this return."
+                    : $"\n\n{createdCreditNoteNo} created for customer (₹ {creditBalance:N2} redeemable on billing).";
+            }
             successBody += creditNoteWarning;
             if (stockOk > 0)
                 successBody += $"\n\nReturned stock updated for {stockOk} item(s).";
@@ -1514,7 +1492,7 @@ public partial class SaleReturnViewModel : ObservableObject
         catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
         {
             AppDialog.Show(
-                $"A return has already been posted for bill {OriginalBillNo.Trim()}.\n\nOnly one return is allowed per bill.",
+                $"Return {ReturnNo} was already posted for bill {OriginalBillNo.Trim()}.",
                 "Sale Return",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
@@ -1800,6 +1778,8 @@ public partial class SaleReturnViewModel : ObservableObject
 
         OriginalBillNo = "";
         OriginalBillDate = null;
+        _loadedLegacyCustomerCode = "";
+        _loadedLegacyPhoneNorm = "";
         LegacyCustomerName = "";
         LegacyCustomerPhone = "";
         LegacyCustomerCode = "";
@@ -1816,6 +1796,9 @@ public partial class SaleReturnViewModel : ObservableObject
         LegacyReturnLines.Clear();
         BillLoaded = false;
         ShowPriorReturnQty = false;
+        OnPropertyChanged(nameof(HasReturnableLines));
+        OnPropertyChanged(nameof(LockReturnQty));
+        OnPropertyChanged(nameof(ReturnAlreadyPostedMessage));
         _originalBillDoc = null;
         SearchResults.Clear();
         NotifySearchResultsChanged();

@@ -162,7 +162,7 @@
                                 <TextBlock Text="Printed bill header, footer, and company details on receipts."
                                            Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,0,0,16"/>
                                 <TextBlock Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,0,0,16"
-                                           Text="Store-wide print formats and layouts sync to central on Save. Printer queues stay per PC. Company header/footer still sync from company profile on Run sync / Reload from central."/>
+                                           Text="Store-wide print formats, layouts, and Tax Invoice bank details sync to central on Save. Printer queues stay per PC. Company header/footer still sync from company profile on Run sync / Reload from central."/>
 
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -178,6 +178,7 @@
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
 
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Store name" Style="{StaticResource SettingsFieldLabel}"/>
@@ -187,29 +188,60 @@
                                     <TextBox Grid.Row="0" Grid.Column="4" Style="{StaticResource SettingsFieldInput}"
                                              Text="{Binding ReceiptBranchCode, UpdateSourceTrigger=PropertyChanged}"/>
 
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Phone" Style="{StaticResource SettingsFieldLabel}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Mobile No. 1" Style="{StaticResource SettingsFieldLabel}"/>
                                     <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource SettingsFieldInput}"
                                              Text="{Binding ReceiptCustomerCarePhone, UpdateSourceTrigger=PropertyChanged}"/>
-                                    <TextBlock Grid.Row="1" Grid.Column="3" Text="Website" Style="{StaticResource SettingsFieldLabel}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="3" Text="Mobile No. 2" Style="{StaticResource SettingsFieldLabel}"/>
                                     <TextBox Grid.Row="1" Grid.Column="4" Style="{StaticResource SettingsFieldInput}"
+                                             Text="{Binding ReceiptCustomerCarePhone2, UpdateSourceTrigger=PropertyChanged}"/>
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Website" Style="{StaticResource SettingsFieldLabel}"/>
+                                    <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource SettingsFieldInput}"
                                              Text="{Binding ReceiptWebsite, UpdateSourceTrigger=PropertyChanged}"/>
 
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="GSTIN" Style="{StaticResource SettingsFieldLabel}"/>
-                                    <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource SettingsFieldInput}"
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="GSTIN" Style="{StaticResource SettingsFieldLabel}"/>
+                                    <TextBox Grid.Row="3" Grid.Column="1" Style="{StaticResource SettingsFieldInput}"
                                              Text="{Binding ReceiptGstin, UpdateSourceTrigger=PropertyChanged}"/>
-                                    <TextBlock Grid.Row="2" Grid.Column="3" Text="FSSAI no." Style="{StaticResource SettingsFieldLabel}"/>
-                                    <TextBox Grid.Row="2" Grid.Column="4" Style="{StaticResource SettingsFieldInput}"
+                                    <TextBlock Grid.Row="3" Grid.Column="3" Text="FSSAI no." Style="{StaticResource SettingsFieldLabel}"/>
+                                    <TextBox Grid.Row="3" Grid.Column="4" Style="{StaticResource SettingsFieldInput}"
                                              Text="{Binding ReceiptFssaiNo, UpdateSourceTrigger=PropertyChanged}"/>
 
-                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Address" Style="{StaticResource SettingsFieldLabel}" VerticalAlignment="Top" Margin="0,8,12,0"/>
-                                    <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="4" Style="{StaticResource SettingsFieldInput}"
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Address" Style="{StaticResource SettingsFieldLabel}" VerticalAlignment="Top" Margin="0,8,12,0"/>
+                                    <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="4" Style="{StaticResource SettingsFieldInput}"
                                              Text="{Binding ReceiptAddress, UpdateSourceTrigger=PropertyChanged}"
                                              MinHeight="56" TextWrapping="Wrap" AcceptsReturn="True"/>
 
-                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Terms" Style="{StaticResource SettingsFieldLabel}" VerticalAlignment="Top" Margin="0,8,12,0"/>
-                                    <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="4" Style="{StaticResource SettingsFieldInput}"
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Terms" Style="{StaticResource SettingsFieldLabel}" VerticalAlignment="Top" Margin="0,8,12,0"/>
+                                    <TextBox Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="4" Style="{StaticResource SettingsFieldInput}"
                                              Text="{Binding ReceiptTerms, UpdateSourceTrigger=PropertyChanged}"
                                              MinHeight="48" TextWrapping="Wrap" AcceptsReturn="True"/>
+                                </Grid>
+
+                                <TextBlock Text="Bank details (A4 Tax Invoice)" Style="{StaticResource TextLabel}" Margin="0,12,0,8"/>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="130"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="20"/>
+                                        <ColumnDefinition Width="130"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Account holder" Style="{StaticResource SettingsFieldLabel}"/>
+                                    <TextBox Grid.Row="0" Grid.Column="1" Style="{StaticResource SettingsFieldInput}"
+                                             Text="{Binding ReceiptBankAccountHolderName, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Account number" Style="{StaticResource SettingsFieldLabel}"/>
+                                    <TextBox Grid.Row="0" Grid.Column="4" Style="{StaticResource SettingsFieldInput}"
+                                             Text="{Binding ReceiptBankAccountNumber, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="IFSC" Style="{StaticResource SettingsFieldLabel}"/>
+                                    <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource SettingsFieldInput}"
+                                             Text="{Binding ReceiptBankIfsc, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="3" Text="Branch name" Style="{StaticResource SettingsFieldLabel}"/>
+                                    <TextBox Grid.Row="1" Grid.Column="4" Style="{StaticResource SettingsFieldInput}"
+                                             Text="{Binding ReceiptBankBranchName, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
 
                                 <Grid Margin="0,4,0,0">
@@ -268,6 +300,8 @@
                                                Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="16,0,0,12"/>
                                     <RadioButton Content="A4 commercial invoice" GroupName="PrintFormat" Margin="0,0,0,6"
                                                  IsChecked="{Binding IsA4CommercialReceiptFormat, Mode=TwoWay}"/>
+                                    <RadioButton Content="A4 Tax Invoice" GroupName="PrintFormat" Margin="0,0,0,6"
+                                                 IsChecked="{Binding IsA4TaxInvoiceReceiptFormat, Mode=TwoWay}"/>
                                     <RadioButton Content="A5 tax invoice" GroupName="PrintFormat" Margin="0,0,0,0"
                                                  IsChecked="{Binding IsA5ReceiptFormat, Mode=TwoWay}"/>
                                 </StackPanel>
@@ -280,6 +314,16 @@
                                                  IsChecked="{Binding IsCreditThermalPrintFormat, Mode=TwoWay}"/>
                                     <RadioButton Content="A4 credit template" GroupName="CreditPrintFormat" Margin="0,0,0,0"
                                                  IsChecked="{Binding IsCreditA4PrintFormat, Mode=TwoWay}"/>
+                                </StackPanel>
+
+                                <TextBlock Text="Credit note print format" Style="{StaticResource TextLabel}" Margin="0,8,0,8"/>
+                                <TextBlock Text="Applies to credit notes and sales return receipts, including duplicate print."
+                                           Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                <StackPanel Margin="0,0,0,12">
+                                    <RadioButton Content="Thermal (80mm)" GroupName="CreditNotePrintFormat" Margin="0,0,0,6"
+                                                 IsChecked="{Binding IsCreditNoteThermalPrintFormat, Mode=TwoWay}"/>
+                                    <RadioButton Content="A4 credit note template" GroupName="CreditNotePrintFormat" Margin="0,0,0,0"
+                                                 IsChecked="{Binding IsCreditNoteA4PrintFormat, Mode=TwoWay}"/>
                                 </StackPanel>
                                 <Border Visibility="{Binding IsA4PrePrintedSettingsVisible, Converter={StaticResource BoolToVis}}"
                                         Margin="0,0,0,16" Padding="16" Background="{StaticResource BrushRowAlt}"
@@ -876,6 +920,8 @@
                                             Command="{Binding PreviewReceiptSettingsCommand}" Margin="0,0,8,0"/>
                                     <Button Content="Preview credit receipt" Style="{StaticResource OutlineButton}"
                                             Command="{Binding PreviewCreditReceiptSettingsCommand}" Margin="0,0,8,0"/>
+                                    <Button Content="Preview credit note" Style="{StaticResource OutlineButton}"
+                                            Command="{Binding PreviewCreditNoteSettingsCommand}" Margin="0,0,8,0"/>
                                     <Button Content="Save receipt settings" Style="{StaticResource PrimaryButton}"
                                             Command="{Binding SaveReceiptSettingsCommand}"/>
                                 </StackPanel>
@@ -911,6 +957,8 @@
                                                  IsChecked="{Binding IsWhatsAppA5Format, Mode=TwoWay}"/>
                                     <RadioButton Content="A4 commercial invoice" GroupName="WhatsAppInvoiceFormat" Margin="0,0,0,6"
                                                  IsChecked="{Binding IsWhatsAppA4CommercialFormat, Mode=TwoWay}"/>
+                                    <RadioButton Content="A4 Tax Invoice" GroupName="WhatsAppInvoiceFormat" Margin="0,0,0,6"
+                                                 IsChecked="{Binding IsWhatsAppA4TaxInvoiceFormat, Mode=TwoWay}"/>
                                 </StackPanel>
                                 <CheckBox Content="Auto-send bill on post (when customer phone is present)"
                                           Style="{StaticResource ThemedCheckBox}"
@@ -973,6 +1021,9 @@
                                     <CheckBox Content="Allow duplicate bill print (F11 / Duplicate / Ledger)"
                                               Style="{StaticResource ThemedCheckBox}"
                                               IsChecked="{Binding BillingAllowDuplicatePrint}" Margin="0,0,0,10"/>
+                                    <CheckBox Content="Enable hold bills (Hold / Resume held)"
+                                              Style="{StaticResource ThemedCheckBox}"
+                                              IsChecked="{Binding BillingEnableHoldBills}" Margin="0,0,0,10"/>
                                     <CheckBox Content="Confirm when the same product is added again"
                                               Style="{StaticResource ThemedCheckBox}"
                                               IsChecked="{Binding BillingConfirmDuplicateProductAdd}" Margin="0,0,0,4"/>
@@ -981,16 +1032,41 @@
                                     <CheckBox Content="Allow cash payout of credit note remaining balance"
                                               Style="{StaticResource ThemedCheckBox}"
                                               IsChecked="{Binding BillingAllowCreditNoteRemainingCashout}" Margin="0,0,0,10"/>
-                                    <CheckBox Content="Allow multiple returns per bill (partial returns)"
+                                    <CheckBox Content="Allow multiple partial returns (same product more than once)"
                                               Style="{StaticResource ThemedCheckBox}"
                                               IsChecked="{Binding BillingAllowMultipleReturnsPerBill}" Margin="0,0,0,4"/>
-                                    <TextBlock Text="Fully returned lines cannot be selected again in a later return."
+                                    <TextBlock Text="On: the same product can be returned again, and each return reduces the remaining quantity. Off: each product can be returned only once, for its full quantity. Other products on the bill can still be returned later."
                                                Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,0,0,10"/>
                                     <CheckBox Content="Alteration amount is GST inclusive"
                                               Style="{StaticResource ThemedCheckBox}"
                                               IsChecked="{Binding BillingAlterationGstIncluded}" Margin="0,0,0,4"/>
                                     <TextBlock Text="When off, alteration is a flat charge after merchandise tax."
-                                               Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                                               Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                    <CheckBox Content="Enable GSTIN lookup (fill customer from GST server)"
+                                              Style="{StaticResource ThemedCheckBox}"
+                                              IsChecked="{Binding BillingEnableGstinLookup}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="When on, Search GST on customer GSTIN fills name and address from the GST taxpayer API (Central Online required)."
+                                               Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                    <TextBlock Text="Default state" Style="{StaticResource TextLabel}" Margin="0,0,0,6"/>
+                                    <ComboBox HorizontalAlignment="Stretch" Margin="0,0,0,4"
+                                              IsEditable="True"
+                                              ItemsSource="{Binding IndianStateOptions}"
+                                              Text="{Binding BillingDefaultStateName, UpdateSourceTrigger=LostFocus}"
+                                              AutomationProperties.AutomationId="settings-default-state"
+                                              AutomationProperties.Name="Default state"/>
+                                    <TextBlock Text="Your store's state. New customers start with it. A bill is CGST + SGST when the customer's state matches, and IGST for any other state. Leave blank to use the company profile state."
+                                               Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                    <TextBlock Text="Selling price GST mode" Style="{StaticResource TextLabel}" Margin="0,0,0,6"/>
+                                    <StackPanel Margin="0,0,0,4">
+                                        <RadioButton Content="With GST — selling price includes GST"
+                                                     GroupName="BillingPriceGstMode" Margin="0,0,0,6"
+                                                     IsChecked="{Binding IsBillingPriceGstWithGst, Mode=TwoWay}"/>
+                                        <RadioButton Content="Without GST — selling price excludes GST; GST is added"
+                                                     GroupName="BillingPriceGstMode" Margin="0,0,0,0"
+                                                     IsChecked="{Binding IsBillingPriceGstWithoutGst, Mode=TwoWay}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="With GST keeps today’s inclusive reverse-split. Without GST uses exclusive Rate and adds GST on top."
+                                               Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,4,0,14"/>
                                     <TextBlock Text="Line item columns" Style="{StaticResource TextLabel}" Margin="0,0,0,6"/>
                                     <ComboBox HorizontalAlignment="Stretch" Margin="0,0,0,4"
                                               ItemsSource="{Binding BillingLineItemDetailOptions}"
@@ -998,8 +1074,40 @@
                                               SelectedValuePath="Level"
                                               SelectedValue="{Binding BillingLineItemDetailLevel}"/>
                                     <TextBlock Text="{Binding BillingLineItemDetailDescription}"
-                                               Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,4,0,14"
                                                Foreground="{StaticResource BrushTextMuted}"/>
+                                    <TextBlock Text="Low-stock match qty" Style="{StaticResource FilterFieldLabel}"/>
+                                    <TextBox Style="{StaticResource SettingsFieldInput}" Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding BillingGoingOutOfStockMatchQtyText, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="Going out of stock lists SKUs at or below this qty (unless the product has its own MOQ/min/reorder). Fast sellers flags Low stock the same way. 0 disables the store-wide fallback / flag."/>
+                                    <TextBlock Text="Shared by Reports → Going out of stock and Fast sellers. Used when product MOQ / min / reorder is blank or zero. Default 5."
+                                               Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,4,0,14"
+                                               Foreground="{StaticResource BrushTextMuted}"/>
+                                    <TextBlock Text="Card charges" Style="{StaticResource TextSectionTitle}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Applied only for Card payment or Split with a card amount. Cashier can override the suggested ₹ in Payment."
+                                               Style="{StaticResource TextCaption}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                    <CheckBox Content="Enable card charges"
+                                              Style="{StaticResource ThemedCheckBox}"
+                                              IsChecked="{Binding BillingEnableCardCharge}" Margin="0,0,0,10"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Card charge %" Style="{StaticResource FilterFieldLabel}"/>
+                                            <TextBox Style="{StaticResource SettingsFieldInput}"
+                                                     Text="{Binding BillingCardChargePercentText, UpdateSourceTrigger=PropertyChanged}"
+                                                     IsEnabled="{Binding BillingEnableCardCharge}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Card charge flat ₹" Style="{StaticResource FilterFieldLabel}"/>
+                                            <TextBox Style="{StaticResource SettingsFieldInput}"
+                                                     Text="{Binding BillingCardChargeFlatAmountText, UpdateSourceTrigger=PropertyChanged}"
+                                                     IsEnabled="{Binding BillingEnableCardCharge}"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
 
@@ -1118,6 +1226,7 @@
                                         <DataGridCheckBoxColumn Header="Barcodes" Binding="{Binding Barcodes, UpdateSourceTrigger=PropertyChanged}" Width="70" MinWidth="60"/>
                                         <DataGridCheckBoxColumn Header="Dashboard" Binding="{Binding Dashboard, UpdateSourceTrigger=PropertyChanged}" Width="80" MinWidth="70"/>
                                         <DataGridCheckBoxColumn Header="Analytics" Binding="{Binding Analytics, UpdateSourceTrigger=PropertyChanged}" Width="75" MinWidth="65"/>
+                                        <DataGridCheckBoxColumn Header="Reports" Binding="{Binding CustomerBillingReport, UpdateSourceTrigger=PropertyChanged}" Width="90" MinWidth="80"/>
                                         <DataGridCheckBoxColumn Header="Online Sales" Binding="{Binding OnlineSales, UpdateSourceTrigger=PropertyChanged}" Width="90" MinWidth="80"/>
                                         <DataGridCheckBoxColumn Header="Credit Bills" Binding="{Binding CreditBills, UpdateSourceTrigger=PropertyChanged}" Width="85" MinWidth="75"/>
                                         <DataGridCheckBoxColumn Header="Customers" Binding="{Binding Customers, UpdateSourceTrigger=PropertyChanged}" Width="80" MinWidth="70"/>
@@ -1125,6 +1234,7 @@
                                         <DataGridCheckBoxColumn Header="Ledger" Binding="{Binding Ledger, UpdateSourceTrigger=PropertyChanged}" Width="65" MinWidth="55"/>
                                         <DataGridCheckBoxColumn Header="Returns" Binding="{Binding Returns, UpdateSourceTrigger=PropertyChanged}" Width="70" MinWidth="60"/>
                                         <DataGridCheckBoxColumn Header="Bill Lookup" Binding="{Binding BillLookup, UpdateSourceTrigger=PropertyChanged}" Width="85" MinWidth="75"/>
+                                        <DataGridCheckBoxColumn Header="Dispatch" Binding="{Binding OutboundDispatch, UpdateSourceTrigger=PropertyChanged}" Width="75" MinWidth="65"/>
                                         <DataGridCheckBoxColumn Header="Day Close" Binding="{Binding DayClose, UpdateSourceTrigger=PropertyChanged}" Width="75" MinWidth="65"/>
                                         <DataGridCheckBoxColumn Header="Duplicate" Binding="{Binding Duplicate, UpdateSourceTrigger=PropertyChanged}" Width="75" MinWidth="65"/>
                                         <DataGridCheckBoxColumn Header="Adjustments" Binding="{Binding Adjustments, UpdateSourceTrigger=PropertyChanged}" Width="90" MinWidth="80"/>

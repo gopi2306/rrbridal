@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using MongoDB.Bson;
 using RRBridal.StoreBilling.App.Services.Store;
 using Xunit;
@@ -351,6 +352,56 @@ public class DayBillingCloseDocumentReaderTests
     }
 
     [Fact]
+    public void DayCloseSummaryScope_primary_counter_is_store_wide()
+    {
+        Assert.Null(DayCloseSummaryScope.ResolvePosCounterFilter(isPrimaryCounter: true, posCounter: "1"));
+        Assert.Equal("2", DayCloseSummaryScope.ResolvePosCounterFilter(isPrimaryCounter: false, posCounter: "2"));
+        Assert.Equal("All counters", DayCloseSummaryScope.ResolveCounterDisplay(isPrimaryCounter: true, posCounter: "1"));
+        Assert.Equal("POS2", DayCloseSummaryScope.ResolveCounterDisplay(isPrimaryCounter: false, posCounter: "2"));
+    }
+
+    [Fact]
+    public void StoreDayCloseDashboardReader_reads_report_summary()
+    {
+        using var doc = JsonDocument.Parse("""
+            {
+              "summary": {
+                "openingCash": 100,
+                "cashTotal": 5000,
+                "returnCashRefundTotal": 50,
+                "creditNoteCashoutTotal": 25,
+                "dailyExpensesTotal": 200,
+                "dailyExpenseCashTotal": 150,
+                "depositsTotal": 300,
+                "withdrawalsTotal": 40,
+                "expectedCash": 4735,
+                "actualCashCounted": 4700,
+                "cashDifference": -35,
+                "netCashInHand": 4975,
+                "netCardInHand": 1000,
+                "netUpiInHand": 2000,
+                "actualHandInTotal": 7975,
+                "billCount": 12,
+                "returnCount": 1,
+                "cardTotal": 1000,
+                "upiTotal": 2000,
+                "creditNoteTotal": 100,
+                "returnTotalAmount": 50,
+                "creditNoteIssuedTotal": 50
+              }
+            }
+            """);
+
+        var summary = StoreDayCloseDashboardReader.ReadReportSummary(doc.RootElement);
+        Assert.Equal(12, summary.BillCount);
+        Assert.Equal(4975m, summary.NetCashInHand);
+        Assert.Equal(4735m, summary.ExpectedCash);
+        Assert.Equal(7975m, summary.ActualHandInTotal);
+        Assert.Equal(150m, summary.DailyExpenseCashTotal);
+        Assert.Equal(StoreDayCloseDashboardReader.ReadReportExpectedCash(doc.RootElement), summary.ExpectedCash);
+    }
+
+    [Fact]
     public void CashDenominationDefaults_validate_and_sum()
     {
         var lines = new[]
@@ -490,4 +541,288 @@ public class DayBillingCloseDocumentReaderTests
         Assert.Single(filtered);
         Assert.Equal("ADJ-1", DayBillingCloseDocumentReader.ReadString(filtered[0], "adjustmentNo"));
     }
+
+    [Fact]
+    public void AggregateDispatchChargePayments_counts_posted_receipts_by_tender()
+    {
+        var localDate = DateTime.Today;
+        var createdAtUtc = localDate.AddHours(10).ToUniversalTime().ToString("O");
+        BsonDocument Dispatch(string mode, decimal amount, string counter = "1", string status = "posted") => new()
+        {
+            { "posCounter", counter },
+            { "chargeReceipt", new BsonDocument
+                {
+                    { "status", status },
+                    { "createdAtUtc", createdAtUtc },
+                    { "mode", mode },
+                    { "amount", (double)amount },
+                }
+            },
+        };
+        var dispatches = new[]
+        {
+            Dispatch("Cash", 100m),
+            Dispatch("Card", 200m),
+            Dispatch("UPI", 300m),
+            Dispatch("Bank Transfer", 400m),
+            Dispatch("Cash", 999m, counter: "2"),
+            Dispatch("Cash", 999m, status: "void"),
+        };
+
+        var totals = DayBillingCloseDocumentReader.AggregateDispatchChargePayments(
+            dispatches, localDate, "1");
+
+        Assert.Equal(100m, totals.Cash);
+        Assert.Equal(200m, totals.Card);
+        Assert.Equal(300m, totals.Upi);
+        Assert.Equal(400m, totals.BankTransfer);
+    }
+
+    [Fact]
+    public void SumBillPaymentsForLocalDay_credit_zero_advance_excludes_later_collection_from_bill_day()
+    {
+        var billDay = new DateTime(2026, 8, 25);
+        var payDay = new DateTime(2026, 8, 26);
+        var createdUtc = new DateTime(2026, 8, 25, 10, 0, 0, DateTimeKind.Utc);
+        var receivedUtc = new DateTime(2026, 8, 26, 8, 0, 0, DateTimeKind.Utc);
+
+        var doc = new BsonDocument
+        {
+            { "status", "posted" },
+            { "billNo", "B-CR-1" },
+            { "createdAtUtc", createdUtc.ToString("O") },
+            { "payable", 5000 },
+            { "payments", new BsonArray
+                {
+                    new BsonDocument { { "provider", "Cash" }, { "amount", 5000 }, { "status", "posted" } },
+                }},
+            { "creditBilling", new BsonDocument
+                {
+                    { "status", "settled" },
+                    { "totalPayable", 5000 },
+                    { "advanceAtPost", 0 },
+                    { "amountPaid", 5000 },
+                    { "balanceDue", 0 },
+                    { "payments", new BsonArray
+                        {
+                            new BsonDocument
+                            {
+                                { "kind", "partial" },
+                                { "receivedAtUtc", receivedUtc.ToString("O") },
+                                { "amount", 5000 },
+                                { "mode", "Cash" },
+                            },
+                        }},
+                }},
+        };
+
+        Assert.Equal(0m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, billDay).Cash);
+        Assert.Equal(5000m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, payDay).Cash);
+    }
+
+    [Fact]
+    public void AggregatePriorCreditPaymentsReceivedOnLocalDay_adds_cross_day_collections()
+    {
+        var paymentDay = new DateTime(2026, 8, 26);
+        var createdUtc = new DateTime(2026, 8, 25, 10, 0, 0, DateTimeKind.Utc);
+        var receivedUtc = new DateTime(2026, 8, 26, 8, 30, 0, DateTimeKind.Utc);
+
+        var doc = new BsonDocument
+        {
+            { "status", "posted" },
+            { "billNo", "B-CR-OLD" },
+            { "createdAtUtc", createdUtc.ToString("O") },
+            { "payable", 3000 },
+            { "posCounter", "1" },
+            { "deviceId", "POS1" },
+            { "payments", new BsonArray
+                {
+                    new BsonDocument { { "provider", "Razorpay" }, { "amount", 3000 }, { "status", "posted" } },
+                }},
+            { "creditBilling", new BsonDocument
+                {
+                    { "status", "settled" },
+                    { "payments", new BsonArray
+                        {
+                            new BsonDocument
+                            {
+                                { "kind", "partial" },
+                                { "receivedAtUtc", receivedUtc.ToString("O") },
+                                { "amount", 3000 },
+                                { "mode", "UPI" },
+                            },
+                        }},
+                }},
+        };
+
+        var totals = DayBillingCloseDocumentReader.AggregatePriorCreditPaymentsReceivedOnLocalDay(
+            new[] { doc },
+            paymentDay,
+            posCounterFilter: null,
+            outboxByBillNo: new Dictionary<string, string>());
+
+        Assert.Equal(3000m, totals.Payments.Upi);
+        Assert.Equal(0m, totals.Payments.Cash);
+        Assert.Single(totals.InvoiceRows);
+        Assert.Contains("credit collected", totals.InvoiceRows[0].PaymentMode);
+    }
+
+    [Fact]
+    public void SumBillPaymentsForLocalDay_credit_advance_counts_on_bill_day_only()
+    {
+        var billDay = new DateTime(2026, 8, 25);
+        var payDay = new DateTime(2026, 8, 26);
+        var advanceUtc = new DateTime(2026, 8, 25, 9, 0, 0, DateTimeKind.Utc);
+        var laterUtc = new DateTime(2026, 8, 26, 9, 0, 0, DateTimeKind.Utc);
+
+        var doc = new BsonDocument
+        {
+            { "status", "posted" },
+            { "billNo", "B-CR-ADV" },
+            { "createdAtUtc", advanceUtc.ToString("O") },
+            { "payable", 10000 },
+            { "payments", new BsonArray
+                {
+                    new BsonDocument { { "provider", "Cash" }, { "amount", 2000 } },
+                    new BsonDocument { { "provider", "Cash" }, { "amount", 8000 } },
+                }},
+            { "creditBilling", new BsonDocument
+                {
+                    { "payments", new BsonArray
+                        {
+                            new BsonDocument
+                            {
+                                { "kind", "advance" },
+                                { "receivedAtUtc", advanceUtc.ToString("O") },
+                                { "amount", 2000 },
+                                { "mode", "Cash" },
+                            },
+                            new BsonDocument
+                            {
+                                { "kind", "partial" },
+                                { "receivedAtUtc", laterUtc.ToString("O") },
+                                { "amount", 8000 },
+                                { "mode", "Cash" },
+                            },
+                        }},
+                }},
+        };
+
+        Assert.Equal(2000m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, billDay).Cash);
+        Assert.Equal(8000m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, payDay).Cash);
+    }
+
+    [Fact]
+    public void SumBillPaymentsForLocalDay_credit_multi_partials_attribute_each_to_own_day()
+    {
+        var billDay = new DateTime(2026, 8, 1);
+        var day2 = new DateTime(2026, 8, 5);
+        var day3 = new DateTime(2026, 8, 10);
+        var day4 = new DateTime(2026, 8, 15);
+        var day5 = new DateTime(2026, 8, 20);
+        var createdUtc = new DateTime(2026, 8, 1, 6, 0, 0, DateTimeKind.Utc);
+
+        var doc = new BsonDocument
+        {
+            { "status", "posted" },
+            { "billNo", "B-CR-MULTI" },
+            { "createdAtUtc", createdUtc.ToString("O") },
+            { "payable", 10000 },
+            { "creditBilling", new BsonDocument
+                {
+                    { "payments", new BsonArray
+                        {
+                            CreditPay("advance", createdUtc, 2000, "Cash"),
+                            CreditPay("partial", new DateTime(2026, 8, 5, 8, 0, 0, DateTimeKind.Utc), 2000, "Cash"),
+                            CreditPay("partial", new DateTime(2026, 8, 10, 8, 0, 0, DateTimeKind.Utc), 2000, "Card"),
+                            CreditPay("partial", new DateTime(2026, 8, 15, 8, 0, 0, DateTimeKind.Utc), 2000, "UPI"),
+                            CreditPay("partial", new DateTime(2026, 8, 20, 8, 0, 0, DateTimeKind.Utc), 2000, "Cash"),
+                        }},
+                }},
+        };
+
+        Assert.Equal(2000m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, billDay).Cash);
+        Assert.Equal(0m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, billDay).Card);
+
+        Assert.Equal(2000m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, day2).Cash);
+        Assert.Equal(2000m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, day3).Card);
+        Assert.Equal(2000m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, day4).Upi);
+        Assert.Equal(2000m, DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, day5).Cash);
+
+        var priorOnDay5 = DayBillingCloseDocumentReader.AggregatePriorCreditPaymentsReceivedOnLocalDay(
+            new[] { doc },
+            day5,
+            posCounterFilter: null,
+            outboxByBillNo: new Dictionary<string, string>());
+        Assert.Equal(2000m, priorOnDay5.TotalAmount);
+        Assert.Equal(2000m, priorOnDay5.Payments.Cash);
+        Assert.Single(priorOnDay5.InvoiceRows);
+
+        // Sale day must not treat later collections as prior (bill MatchesLocalDay).
+        var priorOnBillDay = DayBillingCloseDocumentReader.AggregatePriorCreditPaymentsReceivedOnLocalDay(
+            new[] { doc },
+            billDay,
+            posCounterFilter: null,
+            outboxByBillNo: new Dictionary<string, string>());
+        Assert.Equal(0m, priorOnBillDay.TotalAmount);
+        Assert.Empty(priorOnBillDay.InvoiceRows);
+    }
+
+    [Fact]
+    public void SumBillPaymentsForLocalDay_credit_split_advance_legs_attribute_by_mode()
+    {
+        var billDay = new DateTime(2026, 8, 25);
+        var advanceUtc = new DateTime(2026, 8, 25, 9, 0, 0, DateTimeKind.Utc);
+
+        var doc = new BsonDocument
+        {
+            { "status", "posted" },
+            { "billNo", "B-CR-SPLIT" },
+            { "createdAtUtc", advanceUtc.ToString("O") },
+            { "payable", 5000 },
+            { "creditBilling", new BsonDocument
+                {
+                    { "payments", new BsonArray
+                        {
+                            new BsonDocument
+                            {
+                                { "kind", "advance" },
+                                { "receivedAtUtc", advanceUtc.ToString("O") },
+                                { "amount", 3000 },
+                                { "mode", "Split" },
+                                { "legs", new BsonArray
+                                    {
+                                        new BsonDocument { { "mode", "Cash" }, { "amount", 1000 } },
+                                        new BsonDocument { { "mode", "PineLabs" }, { "amount", 1000 } },
+                                        new BsonDocument { { "mode", "Razorpay" }, { "amount", 1000 } },
+                                    }},
+                            },
+                        }},
+                }},
+        };
+
+        var totals = DayBillingCloseDocumentReader.SumBillPaymentsForLocalDay(doc, billDay);
+        Assert.Equal(1000m, totals.Cash);
+        Assert.Equal(1000m, totals.Card);
+        Assert.Equal(1000m, totals.Upi);
+        Assert.Equal(3000m, DayBillingCloseDocumentReader.SumPaymentDayTotals(totals));
+        Assert.Contains("credit collected", DayBillingCloseDocumentReader.FormatCreditCollectionPaymentMode(totals));
+    }
+
+    [Fact]
+    public void FormatCreditCollectionPaymentMode_zero_collected_is_pending()
+    {
+        var label = DayBillingCloseDocumentReader.FormatCreditCollectionPaymentMode(
+            new PaymentDayTotals(0m, 0m, 0m, 0m));
+        Assert.Equal("Credit (pending)", label);
+    }
+
+    private static BsonDocument CreditPay(string kind, DateTime receivedUtc, decimal amount, string mode) =>
+        new()
+        {
+            { "kind", kind },
+            { "receivedAtUtc", receivedUtc.ToString("O") },
+            { "amount", (double)amount },
+            { "mode", mode },
+        };
 }

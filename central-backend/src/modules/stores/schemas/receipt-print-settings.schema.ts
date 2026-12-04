@@ -24,13 +24,21 @@ export class ReceiptPrintSettings {
   @Prop({ min: 58, max: 120 })
   paperWidthMm?: number;
 
-  @ApiProperty({ required: false, example: 'Thermal', description: 'Thermal | A4 | A5 | A4Commercial' })
+  @ApiProperty({
+    required: false,
+    example: 'Thermal',
+    description: 'Thermal | A4 | A5 | A4Commercial | A4TaxInvoice',
+  })
   @Prop({ trim: true })
   printFormat?: string;
 
   @ApiProperty({ required: false, example: 'Thermal', description: 'Thermal | A4' })
   @Prop({ trim: true })
   creditPrintFormat?: string;
+
+  @ApiProperty({ required: false, example: 'Thermal', description: 'Thermal | A4 (credit notes)' })
+  @Prop({ trim: true })
+  creditNotePrintFormat?: string;
 
   @ApiProperty({ required: false, default: false })
   @Prop({ default: false })

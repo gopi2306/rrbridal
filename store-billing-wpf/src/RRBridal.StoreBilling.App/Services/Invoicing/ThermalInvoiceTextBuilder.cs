@@ -85,6 +85,15 @@ public sealed class ThermalInvoiceInput
 
     public string CustomerPhone { get; init; } = "";
 
+    /// <summary>Buyer / bill-to GSTIN when known.</summary>
+    public string CustomerGstin { get; init; } = "";
+
+    /// <summary>Buyer / consignee address printed on the A4 tax invoice.</summary>
+    public string CustomerAddress { get; init; } = "";
+
+    /// <summary>Buyer state name (falls back to the GSTIN state code when blank).</summary>
+    public string CustomerState { get; init; } = "";
+
     public IReadOnlyList<InvoiceLineSnap> Lines { get; init; } = Array.Empty<InvoiceLineSnap>();
 
     public decimal SubTotal { get; init; }
@@ -109,6 +118,8 @@ public sealed class ThermalInvoiceInput
     public decimal ManualDiscountAmount => ItemDiscount + CashDiscAmount;
 
     public decimal RoundOff { get; init; }
+
+    public decimal CardCharge { get; init; }
 
     public decimal Payable { get; init; }
 
@@ -173,7 +184,9 @@ public static class ThermalInvoiceTextBuilder
         foreach (var line in Wrap(s.Address, w))
             sb.AppendLine(line);
         if (!string.IsNullOrWhiteSpace(s.CustomerCarePhone))
-            sb.AppendLine($"Customer Care: {s.CustomerCarePhone}".TrimEnd());
+            sb.AppendLine($"Mobile No. 1: {s.CustomerCarePhone}".TrimEnd());
+        if (!string.IsNullOrWhiteSpace(s.CustomerCarePhone2))
+            sb.AppendLine($"Mobile No. 2: {s.CustomerCarePhone2}".TrimEnd());
         var reg = new List<string>();
         if (!string.IsNullOrWhiteSpace(s.FssaiNo)) reg.Add($"FSSAI: {s.FssaiNo}");
         if (!string.IsNullOrWhiteSpace(s.Gstin)) reg.Add($"GSTIN: {s.Gstin}");
@@ -210,6 +223,8 @@ public static class ThermalInvoiceTextBuilder
                 sb.AppendLine(LabeledRow("Customer:", input.CustomerName, "", "", w));
             if (!string.IsNullOrWhiteSpace(input.CustomerPhone))
                 sb.AppendLine(LabeledRow("Phone:", input.CustomerPhone, "", "", w));
+            if (!string.IsNullOrWhiteSpace(input.CustomerGstin))
+                sb.AppendLine(LabeledRow("GSTIN:", input.CustomerGstin, "", "", w));
         }
 
         AddRule();
@@ -244,8 +259,10 @@ public static class ThermalInvoiceTextBuilder
             sb.AppendLine(TwoCols($"Alteration: {input.AlterationTotal:0.00}", "", w));
         if (input.RoundOff != 0)
             sb.AppendLine(TwoCols($"Round off: {input.RoundOff:0.00}", "", w));
-
-        sb.AppendLine(TwoCols("Other charges:", "0.00", w));
+        if (input.CardCharge > 0)
+            sb.AppendLine(TwoCols($"Card charges: {input.CardCharge:0.00}", "", w));
+        else
+            sb.AppendLine(TwoCols("Other charges:", "0.00", w));
         AddRule();
         sb.AppendLine(Center($"Bill Amount .: {input.Payable:0.00}", w));
         AddRule();
