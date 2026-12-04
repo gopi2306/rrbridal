@@ -218,6 +218,11 @@ export class StorePosController {
     });
   }
 
+  @Get('document-number-config/bill_no')
+  async billNumberConfig() {
+    return await this.storePosQuery.getBillNumberConfig();
+  }
+
   @Post('next-number')
   async nextNumber(
     @Body()

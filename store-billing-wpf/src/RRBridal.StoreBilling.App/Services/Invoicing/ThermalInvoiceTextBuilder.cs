@@ -88,6 +88,12 @@ public sealed class ThermalInvoiceInput
     /// <summary>Buyer / bill-to GSTIN when known.</summary>
     public string CustomerGstin { get; init; } = "";
 
+    /// <summary>Buyer / consignee address printed on the A4 tax invoice.</summary>
+    public string CustomerAddress { get; init; } = "";
+
+    /// <summary>Buyer state name (falls back to the GSTIN state code when blank).</summary>
+    public string CustomerState { get; init; } = "";
+
     public IReadOnlyList<InvoiceLineSnap> Lines { get; init; } = Array.Empty<InvoiceLineSnap>();
 
     public decimal SubTotal { get; init; }

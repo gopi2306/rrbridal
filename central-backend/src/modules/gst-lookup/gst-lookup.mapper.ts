@@ -50,7 +50,21 @@ const STATE_BY_CODE: Record<string, string> = {
   '38': 'Ladakh',
 };
 
-export const DEFAULT_GST_LOOKUP_BASE_URL = 'https://www.gstinapi.in/v1/gstin';
+/** gstincheck puts the API key in the URL path: https://sheet.gstincheck.co.in/check/{api-key}/{gstin} */
+export const DEFAULT_GST_LOOKUP_BASE_URL = 'https://sheet.gstincheck.co.in/check/{api-key}/{gstin}';
+
+export const API_KEY_PLACEHOLDER = '{api-key}';
+export const GSTIN_PLACEHOLDER = '{gstin}';
+
+/** True when the configured URL carries the key itself (no x-api-key header needed). */
+export function urlEmbedsApiKey(baseUrl: string | undefined | null): boolean {
+  return resolveGstLookupBaseUrl(baseUrl).includes(API_KEY_PLACEHOLDER);
+}
+
+export function stateCodeFromGstin(gstin: string | undefined | null): string {
+  const code = normalizeGstin(gstin).slice(0, 2);
+  return /^\d{2}$/.test(code) ? code : '';
+}
 
 export function normalizeGstin(raw: string | undefined | null): string {
   return (raw ?? '').trim().toUpperCase();
@@ -81,9 +95,15 @@ export function resolveGstLookupBaseUrl(raw: string | undefined | null): string 
   return trimmed || DEFAULT_GST_LOOKUP_BASE_URL;
 }
 
-export function buildGstLookupUrl(baseUrl: string, gstin: string): string {
-  const base = resolveGstLookupBaseUrl(baseUrl);
-  if (base.includes('{gstin}')) return base.replaceAll('{gstin}', encodeURIComponent(gstin));
+/**
+ * Builds the provider URL. Supports `{api-key}` and `{gstin}` placeholders; when `{gstin}` is
+ * absent the GSTIN is appended as a path segment (legacy gstinapi.in style).
+ * The result may contain the API key — never log it.
+ */
+export function buildGstLookupUrl(baseUrl: string, gstin: string, apiKey = ''): string {
+  let base = resolveGstLookupBaseUrl(baseUrl);
+  base = base.replaceAll(API_KEY_PLACEHOLDER, encodeURIComponent(apiKey));
+  if (base.includes(GSTIN_PLACEHOLDER)) return base.replaceAll(GSTIN_PLACEHOLDER, encodeURIComponent(gstin));
   return `${base}/${encodeURIComponent(gstin)}`;
 }
 
@@ -156,6 +176,7 @@ function mapGstinApiPayload(raw: unknown, fallbackGstin: string): GstLookupResul
     fullAddress,
     city,
     state,
+    stateCode: stateCodeFromGstin(gstin),
     pincode,
   };
 }
@@ -202,6 +223,7 @@ export function mapTaxpayerPayload(raw: unknown, fallbackGstin = ''): GstLookupR
     fullAddress,
     city,
     state,
+    stateCode: stateCodeFromGstin(gstin),
     pincode,
   };
 }

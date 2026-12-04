@@ -12,6 +12,11 @@ import { StoreInvoice, StoreInvoiceDocument } from '../store-sales/schemas/store
 import { StorePaymentReceipt, StorePaymentReceiptDocument } from '../store-sales/schemas/store-payment-receipt.schema';
 import { StoreQuotation, StoreQuotationDocument } from '../store-sales/schemas/store-quotation.schema';
 import { StoreSaleReturn, StoreSaleReturnDocument } from '../store-sales/schemas/store-sale-return.schema';
+import { DocumentNumberConfigService } from '../document-numbers/document-number-config.service';
+import {
+  DEFAULT_BILL_NUMBER_PATTERN,
+  formatBillNumber,
+} from '../document-numbers/bill-number-pattern';
 import { StoresService } from '../stores/stores.service';
 import { PromotionSchemesService } from '../promotion-schemes/promotion-schemes.service';
 import { StoreHeldBill, StoreHeldBillDocument } from './schemas/store-held-bill.schema';
@@ -35,6 +40,7 @@ const NUMBER_KINDS: Record<string, string> = {
 export class StorePosQueryService {
   constructor(
     private readonly storesService: StoresService,
+    private readonly documentNumberConfig: DocumentNumberConfigService,
     private readonly promotionSchemesService: PromotionSchemesService,
     @InjectModel(StoreInvoice.name) private readonly invoiceModel: Model<StoreInvoiceDocument>,
     @InjectModel(StoreSaleReturn.name) private readonly returnModel: Model<StoreSaleReturnDocument>,
@@ -328,6 +334,33 @@ export class StorePosQueryService {
 
     await this.requireStore(storeId);
     const counterKey = `${kind}:${storeId}:${deviceId}`;
+
+    if (kind === 'billNo') {
+      const config = await this.documentNumberConfig.getByKey('bill_no');
+      const startFrom = config.startFrom ?? 1;
+      if (startFrom > 1) {
+        await this.counterModel.updateOne(
+          { key: counterKey },
+          { $max: { seq: startFrom - 1 }, $setOnInsert: { key: counterKey } },
+          { upsert: true },
+        );
+      }
+      const updated = await this.counterModel.findOneAndUpdate(
+        { key: counterKey },
+        { $inc: { seq: 1 }, $setOnInsert: { key: counterKey } },
+        { upsert: true, new: true },
+      );
+      const seq = updated?.seq ?? startFrom;
+      const value = formatBillNumber(config.pattern || DEFAULT_BILL_NUMBER_PATTERN, {
+        prefix: config.prefix ?? '',
+        padLength: config.padLength ?? 4,
+        storeId,
+        posCounter,
+        seq,
+      });
+      return { kind, value, seq };
+    }
+
     const updated = await this.counterModel.findOneAndUpdate(
       { key: counterKey },
       { $inc: { seq: 1 }, $setOnInsert: { key: counterKey } },
@@ -341,6 +374,17 @@ export class StorePosQueryService {
     const prefix = NUMBER_KINDS[kind] ?? '';
     const value = `${prefix}${ymd}-${storeSuffix}-${posCounter}-${String(seq).padStart(4, '0')}`;
     return { kind, value, seq };
+  }
+
+  async getBillNumberConfig() {
+    const config = await this.documentNumberConfig.getByKey('bill_no');
+    return {
+      configKey: 'bill_no',
+      pattern: config.pattern || DEFAULT_BILL_NUMBER_PATTERN,
+      prefix: config.prefix ?? '',
+      padLength: config.padLength ?? 4,
+      startFrom: config.startFrom ?? 1,
+    };
   }
 
   async listHeldBills(storeId: string, deviceId?: string) {

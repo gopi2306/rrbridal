@@ -29,4 +29,10 @@ public static class CustomerInputRules
 
     public static bool IsAcceptableGstin(string text) =>
         text.Length <= GstinLength && text.All(char.IsAsciiLetterOrDigit);
+
+    /// <summary>Aadhaar / PAN while typing. Prefer <see cref="IsAcceptableKyc(string, string?)"/> with the selected type.</summary>
+    public static bool IsAcceptableKyc(string text) => CustomerKyc.IsAcceptableInput(text);
+
+    public static bool IsAcceptableKyc(string text, string? kycType) =>
+        CustomerKyc.IsAcceptableInput(text, kycType);
 }

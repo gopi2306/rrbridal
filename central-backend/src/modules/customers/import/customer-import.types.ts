@@ -24,6 +24,9 @@ export interface ParsedCustomerImportRow {
   phone?: string;
   email?: string;
   gstin?: string;
+  customerType?: string;
+  kycType?: string;
+  kycNumber?: string;
   addressLine1?: string;
   addressLine2?: string;
   city?: string;

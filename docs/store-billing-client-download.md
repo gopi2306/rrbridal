@@ -43,6 +43,12 @@ Set on the API host (`central-backend/.env`):
 
 If both public URL env vars are unset, the download uses the **request host** (Swagger / TruStock URL, including `X-Forwarded-*` behind ALB).
 
+If that request host is loopback (`localhost`, `127.x`, `::1`), the generated `.env` uses this server's **LAN IPv4** (same protocol and port) instead, because a till on another PC cannot reach `localhost`. For a stable address across restarts, set `API_PUBLIC_ORIGIN` (a DHCP LAN IP can change).
+
+The Inno Setup installer copies the `.env` beside `setup.exe` on the **first** install. On an upgrade or reinstall it applies that file's `STORE_ID`, `DEVICE_ID`, `POS_COUNTER`, `CENTRAL_API_BASE` and `PREFER_CENTRAL_ONLINE` to the installed `.env` and keeps every other line (for example hand-added offline Mongo settings). Restart TruBill afterwards.
+
+**Use an `https://` API base.** A till must not be given a plain `http://` base for a host that redirects to HTTPS: the redirect turns the login `POST` into a `GET` and sign-in fails. Behind Apache/ALB the Nest request looks like `http` unless the proxy forwards `X-Forwarded-Proto: https`, so on the production host set `API_PUBLIC_ORIGIN=https://<your-host>` (then every downloaded `.env` is correct) and restart the API.
+
 Nest does **not** compile the client on AWS.
 
 ## Endpoint
@@ -146,7 +152,7 @@ async function downloadBillingClient(
 1. Unzip — you get `setup.exe` and `.env`.
 2. Keep both in the same folder and run `setup.exe` (administrator).
 3. The installer puts `trubill.exe` in `C:\Program Files\TruBill`, adds a Start Menu shortcut, and copies `.env` into that folder when none is there yet.
-4. A later download of `setup.exe` upgrades the same install: it replaces `trubill.exe` and **keeps** the existing `.env`.
+4. A later download of `setup.exe` upgrades the same install: it replaces `trubill.exe` and applies the store/counter/API values from the new `.env` while **keeping** any other lines in the installed `.env`.
 5. A previous unzip-and-run folder is not registered with Windows. After the first `setup.exe` install, use the Program Files copy and stop launching the old folder.
 
 **`format=exe` (recommended for simple tills):**

@@ -57,6 +57,7 @@ public sealed class CreditPaymentResult
     public string? ReceiptNo { get; init; }
     public decimal AmountPaid { get; init; }
     public decimal BalanceDue { get; init; }
+    public decimal DiscountAmount { get; init; }
     public string? Error { get; init; }
 }
 
@@ -185,10 +186,13 @@ public sealed class CreditBillService
         string receivedBy,
         bool allowPartial,
         IReadOnlyList<CreditPaymentLeg>? splitLegs = null,
+        decimal discountAmount = 0m,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(billNo) || amount <= 0)
             return new CreditPaymentResult { Success = false, Error = "Invalid amount or bill." };
+        if (discountAmount < 0)
+            return new CreditPaymentResult { Success = false, Error = "Discount cannot be negative." };
 
         BsonDocument? doc;
         if (IsCentralOnline && _billDocuments != null)
@@ -204,10 +208,11 @@ public sealed class CreditBillService
 
         var balance = CreditBillDocumentReader.ReadBalanceDue(doc);
         var payAmount = MoneyMath.RoundDisplayAmount(amount);
-        if (payAmount > balance + 0.009m)
-            return new CreditPaymentResult { Success = false, Error = "Amount exceeds balance due." };
+        var discount = MoneyMath.RoundDisplayAmount(discountAmount);
+        if (payAmount + discount > balance + 0.009m)
+            return new CreditPaymentResult { Success = false, Error = "Amount and discount exceed balance due." };
 
-        if (!allowPartial && payAmount + 0.009m < balance)
+        if (!allowPartial && payAmount + discount + 0.009m < balance)
             return new CreditPaymentResult { Success = false, Error = "Partial collection is disabled. Enter the full balance." };
 
         var receiptNo = await _billNumbers.NextPaymentReceiptAsync(ct);
@@ -224,9 +229,11 @@ public sealed class CreditBillService
         var receivedAt = DateTime.UtcNow.ToString("O");
         var totalPayable = CreditBillDocumentReader.ReadTotalPayable(doc);
         var previousPaid = CreditBillDocumentReader.ReadAmountPaid(doc);
+        var previousDiscount = CreditBillDocumentReader.ReadDiscountGiven(doc);
         var newPaid = MoneyMath.RoundDisplayAmount(previousPaid + payAmount);
-        var newBalance = Math.Max(0m, MoneyMath.RoundDisplayAmount(totalPayable - newPaid));
-        var newStatus = CreditBillDocumentReader.ResolveStatus(totalPayable, newPaid);
+        var newDiscount = MoneyMath.RoundDisplayAmount(previousDiscount + discount);
+        var newBalance = Math.Max(0m, MoneyMath.RoundDisplayAmount(totalPayable - newPaid - newDiscount));
+        var newStatus = CreditBillDocumentReader.ResolveStatus(totalPayable, newPaid + newDiscount);
         var advanceAtPost = CreditBillDocumentReader.ReadAdvanceAtPost(doc);
 
         var paymentEntry = new BsonDocument
@@ -239,6 +246,8 @@ public sealed class CreditBillService
             { "receivedBy", receivedBy?.Trim() ?? "" },
             { "receiptNo", receiptNo },
         };
+        if (discount > 0)
+            paymentEntry["discount"] = (double)discount;
         if (paymentMode == CreditReceivedPaymentMode.Split)
         {
             paymentEntry["legs"] = new BsonArray(legs.Select(l => new BsonDocument
@@ -257,6 +266,7 @@ public sealed class CreditBillService
 
         creditBilling["status"] = newStatus;
         creditBilling["balanceDue"] = (double)newBalance;
+        creditBilling["discountGiven"] = (double)newDiscount;
 
         var paymentsArr = new BsonArray();
         var existingCb = CreditBillDocumentReader.GetCreditBilling(doc);
@@ -303,6 +313,16 @@ public sealed class CreditBillService
             { "balanceDue", (double)newBalance },
             { "totalPayable", (double)totalPayable },
             { "amountPaid", (double)newPaid },
+            { "discount", (double)discount },
+            { "discountGiven", (double)newDiscount },
+            {
+                "legs", new BsonArray(legs.Select(l => new BsonDocument
+                {
+                    { "mode", l.ModeLabel },
+                    { "amount", (double)l.Amount },
+                    { "reference", l.Reference },
+                }))
+            },
             { "receivedBy", receivedBy?.Trim() ?? "" },
             { "createdAtUtc", receivedAt },
         };
@@ -324,6 +344,7 @@ public sealed class CreditBillService
                 ReceiptNo = receiptNo,
                 AmountPaid = payAmount,
                 BalanceDue = newBalance,
+                DiscountAmount = discount,
             };
         }
 
@@ -352,6 +373,7 @@ public sealed class CreditBillService
             ReceiptNo = receiptNo,
             AmountPaid = payAmount,
             BalanceDue = newBalance,
+            DiscountAmount = discount,
         };
     }
 

@@ -46,9 +46,38 @@ public partial class SaleReturnLineItem : ObservableObject
 
     [ObservableProperty] private decimal _previouslyReturnedQty;
 
-    public decimal MaxReturnableQty => Math.Max(0, OriginalQty - PreviouslyReturnedQty);
+    /// <summary>
+    /// When true, return quantity can be any amount up to the remaining quantity.
+    /// When false, the line can be returned only once, for its full original quantity.
+    /// </summary>
+    public bool AllowPartialQty { get; set; } = true;
+
+    public decimal MaxReturnableQty =>
+        AllowPartialQty
+            ? Math.Max(0, OriginalQty - PreviouslyReturnedQty)
+            : PreviouslyReturnedQty > 0 ? 0 : Math.Max(0, OriginalQty);
 
     public bool CanSelect => MaxReturnableQty > 0;
+
+    public void ApplyReturnPolicy(bool allowPartialQty)
+    {
+        AllowPartialQty = allowPartialQty;
+        OnPropertyChanged(nameof(MaxReturnableQty));
+        OnPropertyChanged(nameof(CanSelect));
+        if (!CanSelect)
+        {
+            if (IsSelected)
+                IsSelected = false;
+            else if (ReturnQty != 0)
+                ReturnQty = 0;
+            return;
+        }
+
+        if (!AllowPartialQty && IsSelected && ReturnQty != OriginalQty)
+            ReturnQty = OriginalQty;
+        else if (AllowPartialQty && IsSelected && ReturnQty > MaxReturnableQty)
+            ReturnQty = MaxReturnableQty;
+    }
 
     private decimal ReturnRatio => OriginalQty > 0 ? ReturnQty / OriginalQty : 0m;
 
@@ -125,6 +154,13 @@ public partial class SaleReturnLineItem : ObservableObject
             return;
         }
 
+        if (!AllowPartialQty)
+        {
+            ReturnQty = value ? OriginalQty : 0;
+            NotifyReturnCalculatedProperties();
+            return;
+        }
+
         ReturnQty = value
             ? ReturnQty <= 0 ? MaxReturnableQty : Math.Min(ReturnQty, MaxReturnableQty)
             : 0;
@@ -134,6 +170,19 @@ public partial class SaleReturnLineItem : ObservableObject
 
     partial void OnReturnQtyChanged(decimal value)
     {
+        if (!AllowPartialQty)
+        {
+            var required = IsSelected && CanSelect ? OriginalQty : 0;
+            if (value != required)
+            {
+                ReturnQty = required;
+                return;
+            }
+
+            NotifyReturnCalculatedProperties();
+            return;
+        }
+
         if (value < 0)
         {
             ReturnQty = 0;

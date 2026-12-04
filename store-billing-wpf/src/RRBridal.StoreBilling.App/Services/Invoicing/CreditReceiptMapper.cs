@@ -41,7 +41,8 @@ public static class CreditReceiptMapper
             reference: advanceRow?.Reference ?? "",
             receivedBy: receivedBy ?? advanceRow?.ReceivedBy ?? "",
             receivedAtDisplay: advanceRow?.ReceivedAtDisplay ?? "",
-            history);
+            history,
+            paymentLegs: ReadAtPostPaymentLegs(bill, advanceRow));
     }
 
     public static CreditReceiptPrintInput FromCollection(
@@ -76,8 +77,74 @@ public static class CreditReceiptMapper
             history,
             balanceOverride: receiptDoc.Contains("balanceDue")
                 ? ReadDecimal(receiptDoc, "balanceDue")
-                : null);
+                : null,
+            discountThisTime: ReadDecimal(receiptDoc, "discount"),
+            paymentLegs: ReadReceiptPaymentLegs(receiptDoc, mode, amountThis));
     }
+
+    /// <summary>Legs stored on a balance-collection receipt; falls back to a single mode for older receipts.</summary>
+    internal static IReadOnlyList<(string Mode, decimal Amount)> ReadReceiptPaymentLegs(
+        BsonDocument receiptDoc,
+        string mode,
+        decimal amount)
+    {
+        var legs = new List<(string Mode, decimal Amount)>();
+        if (receiptDoc.TryGetValue("legs", out var legsVal) && legsVal.IsBsonArray)
+        {
+            foreach (var leg in legsVal.AsBsonArray.OfType<BsonDocument>())
+            {
+                var legMode = ReadString(leg, "mode") ?? "";
+                var legAmount = ReadDecimal(leg, "amount");
+                if (legAmount > 0 && legMode.Length > 0)
+                    legs.Add((legMode, legAmount));
+            }
+        }
+
+        if (legs.Count == 0 && amount > 0 && IsSingleMode(mode))
+            legs.Add((mode, amount));
+
+        return legs;
+    }
+
+    /// <summary>Payments taken when the credit invoice was posted (advance), from the bill's payment list.</summary>
+    internal static IReadOnlyList<(string Mode, decimal Amount)> ReadAtPostPaymentLegs(
+        BsonDocument bill,
+        CreditPaymentHistoryRow? advanceRow)
+    {
+        var legs = new List<(string Mode, decimal Amount)>();
+        if (bill.TryGetValue("payments", out var paymentsVal) && paymentsVal.IsBsonArray)
+        {
+            foreach (var p in paymentsVal.AsBsonArray.OfType<BsonDocument>())
+            {
+                if (string.Equals(ReadString(p, "kind"), "credit_collection", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var amount = ReadDecimal(p, "amount");
+                var label = ProviderLabel(ReadString(p, "provider"));
+                if (amount > 0 && label.Length > 0)
+                    legs.Add((label, amount));
+            }
+        }
+
+        if (legs.Count == 0 && advanceRow != null && advanceRow.Amount > 0 && IsSingleMode(advanceRow.Mode))
+            legs.Add((advanceRow.Mode, advanceRow.Amount));
+
+        return legs;
+    }
+
+    private static bool IsSingleMode(string? mode) =>
+        !string.IsNullOrWhiteSpace(mode)
+        && !string.Equals(mode, "Split", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(mode, "Credit", StringComparison.OrdinalIgnoreCase);
+
+    private static string ProviderLabel(string? provider) => provider?.Trim().ToLowerInvariant() switch
+    {
+        "cash" => "Cash",
+        "razorpay" or "upi" => "UPI",
+        "pinelabs" or "card" => "Card",
+        "creditnote" or "credit note" => "Credit Note",
+        _ => "",
+    };
 
     public static CreditReceiptPrintInput CreateSample(StoreProfile store, CreditPrintFormat format, int charWidth = 48)
     {
@@ -156,7 +223,9 @@ public static class CreditReceiptMapper
         string receivedBy,
         string receivedAtDisplay,
         IReadOnlyList<CreditPaymentHistoryRow> history,
-        decimal? balanceOverride = null)
+        decimal? balanceOverride = null,
+        decimal discountThisTime = 0m,
+        IReadOnlyList<(string Mode, decimal Amount)>? paymentLegs = null)
     {
         var totalPayable = CreditBillDocumentReader.ReadTotalPayable(bill);
         var balance = balanceOverride
@@ -173,6 +242,10 @@ public static class CreditReceiptMapper
             CustomerName = ReadString(bill, "customerName") ?? "",
             CustomerPhone = ReadString(bill, "customerPhone") ?? "",
             CustomerCode = ReadString(bill, "customerCode") ?? "",
+            CustomerAddress = ReadString(bill, "customerAddress") ?? "",
+            CustomerGstin = ReadString(bill, "customerGstin") ?? "",
+            CustomerState = ReadString(bill, "customerState") ?? "",
+            PaymentLegs = paymentLegs ?? Array.Empty<(string, decimal)>(),
             Salesman = FormatSalesman(ReadString(bill, "salesmanCode"), ReadString(bill, "salesman")),
             Counter = ReadString(bill, "posCounter") ?? "",
             Lines = ReadLines(bill),
@@ -180,6 +253,7 @@ public static class CreditReceiptMapper
             AdvanceAtPost = CreditBillDocumentReader.ReadAdvanceAtPost(bill),
             AmountPaidThisTime = amountPaidThisTime,
             CumulativeAmountPaid = cumulativePaid,
+            DiscountThisTime = discountThisTime,
             BalanceDue = balance,
             Status = CreditBillDocumentReader.ReadStatus(bill),
             PaymentMode = paymentMode,
@@ -232,6 +306,7 @@ public static class CreditReceiptMapper
                 Kind = ReadString(p, "kind") ?? "",
                 ReceivedAtDisplay = FormatUtcDisplay(ReadString(p, "receivedAtUtc")),
                 Amount = ReadDecimal(p, "amount"),
+                Discount = ReadDecimal(p, "discount"),
                 Mode = ReadString(p, "mode") ?? "",
                 Reference = ReadString(p, "reference") ?? "",
                 ReceiptNo = ReadString(p, "receiptNo") ?? "",

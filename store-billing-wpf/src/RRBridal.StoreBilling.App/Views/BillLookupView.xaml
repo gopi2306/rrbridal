@@ -330,7 +330,11 @@
                                             <Binding Path="ShowPriorReturnQty"/>
                                         </DataGridTextColumn.Visibility>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Return Qty" Binding="{Binding ReturnQty, UpdateSourceTrigger=PropertyChanged}" Width="80"/>
+                                    <DataGridTextColumn Header="Return Qty" Binding="{Binding ReturnQty, UpdateSourceTrigger=PropertyChanged}" Width="80">
+                                        <DataGridTextColumn.IsReadOnly>
+                                            <Binding Path="LockReturnQty"/>
+                                        </DataGridTextColumn.IsReadOnly>
+                                    </DataGridTextColumn>
                                     <DataGridTextColumn Header="Rate" Binding="{Binding Rate}" IsReadOnly="True" Width="75"/>
                                     <DataGridTextColumn Header="Total" Binding="{Binding LineReturnTotal, StringFormat=N2}" IsReadOnly="True" Width="85"/>
                                 </DataGrid.Columns>

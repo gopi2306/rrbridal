@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { BillingClientPackageService } from './billing-client-package.service';
+import { BillingClientPackageService, findLanIpv4 } from './billing-client-package.service';
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -59,8 +59,54 @@ async function main() {
     delete process.env.PUBLIC_CENTRAL_API_BASE;
     delete process.env.API_PUBLIC_ORIGIN;
     assert(
-      service.resolvePublicApiBase('http://localhost:3000') === 'http://localhost:3000',
-      'should fall back to request host',
+      service.resolvePublicApiBase('https://api.example.com', '192.168.0.151') ===
+        'https://api.example.com',
+      'non-loopback request host is kept as is',
+    );
+    assert(
+      service.resolvePublicApiBase('http://localhost:3000', null) === 'http://localhost:3000',
+      'loopback request host is kept when the machine has no LAN address',
+    );
+
+    // A till on another PC cannot reach localhost: swap in the server's LAN IP (same proto + port).
+    assert(
+      service.resolvePublicApiBase('http://localhost:3001', '192.168.0.151') ===
+        'http://192.168.0.151:3001',
+      'localhost -> LAN ip',
+    );
+    assert(
+      service.resolvePublicApiBase('http://127.0.0.1:3001', '192.168.0.151') ===
+        'http://192.168.0.151:3001',
+      '127.0.0.1 -> LAN ip',
+    );
+    assert(
+      service.resolvePublicApiBase('http://[::1]:3001', '192.168.0.151') ===
+        'http://192.168.0.151:3001',
+      '[::1] -> LAN ip',
+    );
+
+    // LAN ip discovery skips virtual adapters and prefers 192.168 over 10.x / 172.x.
+    const nic = (address: string, internal = false) => ({
+      address,
+      family: 'IPv4' as const,
+      internal,
+      netmask: '255.255.255.0',
+      mac: '00:00:00:00:00:00',
+      cidr: `${address}/24`,
+    });
+    assert(
+      findLanIpv4({
+        'vEthernet (WSL (Hyper-V firewall))': [nic('172.19.80.1')],
+        Ethernet: [nic('10.0.0.5')],
+        'Wi-Fi': [nic('192.168.0.151')],
+        Loopback: [nic('127.0.0.1', true)],
+      }) === '192.168.0.151',
+      'prefers 192.168 and skips WSL',
+    );
+    assert(
+      findLanIpv4({ 'vEthernet (WSL)': [nic('172.19.80.1')], lo: [nic('127.0.0.1', true)] }) ===
+        undefined,
+      'no usable LAN adapter -> undefined',
     );
     process.env.API_PUBLIC_ORIGIN = 'https://bridaldev.rrbazaar.in/';
 

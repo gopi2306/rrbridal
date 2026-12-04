@@ -587,6 +587,11 @@ public partial class ShellViewModel : ObservableObject
         if (_lastPage == ShellPage.Settings && value != ShellPage.Settings)
             _ = RefreshBrandingAsync();
 
+        if (value == ShellPage.SaleReturn && SaleReturn != null)
+            SaleReturn.ApplyReturnPolicy();
+        else if (value == ShellPage.BillLookup && BillLookup != null)
+            BillLookup.Return.ApplyReturnPolicy();
+
         CurrentPageLabel = GetPageLabel(value);
         FooterHintText = GetFooterHint(value);
         IsNavDrawerOpen = false;

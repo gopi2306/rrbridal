@@ -1,13 +1,66 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { createWriteStream, existsSync } from 'fs';
 import { mkdtemp, readdir, readFile, rm, stat } from 'fs/promises';
-import { tmpdir } from 'os';
+import { networkInterfaces, NetworkInterfaceInfo, tmpdir } from 'os';
 import { join, relative, resolve, sep } from 'path';
 import { once } from 'events';
 import { StoresService } from './stores.service';
 
 const EXE_NAME = 'trubill.exe';
 const SETUP_NAME = 'setup.exe';
+
+/** Adapters that are not reachable from another till (WSL, Hyper-V, Docker, VMs). */
+const VIRTUAL_ADAPTER = /vethernet|wsl|hyper-v|virtualbox|vmware|docker|loopback|bluetooth/i;
+
+/**
+ * Private-LAN IPv4 of this host (192.168.x preferred, then 10.x, then 172.16-31.x),
+ * skipping virtual adapters. Undefined when the host has no private LAN address.
+ */
+export function findLanIpv4(
+  interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
+): string | undefined {
+  const candidates: Array<{ ip: string; rank: number }> = [];
+  for (const [name, infos] of Object.entries(interfaces)) {
+    if (VIRTUAL_ADAPTER.test(name)) continue;
+    for (const info of infos ?? []) {
+      // Node < 18.4 reports family as the number 4.
+      const isV4 = info.family === 'IPv4' || (info.family as unknown) === 4;
+      if (!isV4 || info.internal) continue;
+      const ip = info.address;
+      const rank = /^192\.168\./.test(ip)
+        ? 0
+        : /^10\./.test(ip)
+          ? 1
+          : /^172\.(1[6-9]|2\d|3[01])\./.test(ip)
+            ? 2
+            : -1;
+      if (rank >= 0) candidates.push({ ip, rank });
+    }
+  }
+  candidates.sort((a, b) => a.rank - b.rank);
+  return candidates[0]?.ip;
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  return h === 'localhost' || h === '::1' || h === '0.0.0.0' || /^127\./.test(h);
+}
+
+/**
+ * A till on another machine cannot reach `localhost`. When the download was requested via a
+ * loopback host, swap in this host's LAN address (same protocol and port).
+ */
+export function replaceLoopbackHost(base: string, lanIpv4: string | null | undefined): string {
+  if (!lanIpv4) return base;
+  try {
+    const url = new URL(base);
+    if (!isLoopbackHost(url.hostname)) return base;
+    url.hostname = lanIpv4;
+    return url.toString().replace(/\/+$/, '');
+  } catch {
+    return base;
+  }
+}
 
 export type BillingClientFormat = 'exe' | 'zip' | 'setup';
 
@@ -104,9 +157,11 @@ export class BillingClientPackageService {
    * CENTRAL_API_BASE for till .env, in order:
    * 1) PUBLIC_CENTRAL_API_BASE (explicit override)
    * 2) API_PUBLIC_ORIGIN (shared deployment public URL)
-   * 3) requestApiBase from the download request (Swagger / TruStock host)
+   * 3) requestApiBase from the download request (Swagger / TruStock host); a loopback host
+   *    (localhost / 127.x) is replaced by this host's LAN IPv4 so other tills can reach it.
+   *    `lanIpv4` is injectable for tests: pass null for "no LAN address".
    */
-  resolvePublicApiBase(requestApiBase?: string): string {
+  resolvePublicApiBase(requestApiBase?: string, lanIpv4?: string | null): string {
     const fromEnv = (process.env.PUBLIC_CENTRAL_API_BASE ?? '').trim().replace(/\/+$/, '');
     if (fromEnv) return fromEnv;
 
@@ -114,7 +169,9 @@ export class BillingClientPackageService {
     if (fromDeployment) return fromDeployment;
 
     const fromRequest = (requestApiBase ?? '').trim().replace(/\/+$/, '');
-    if (fromRequest) return fromRequest;
+    if (fromRequest) {
+      return replaceLoopbackHost(fromRequest, lanIpv4 === undefined ? findLanIpv4() : lanIpv4);
+    }
 
     throw new ServiceUnavailableException(
       'No public API base for till .env. Set API_PUBLIC_ORIGIN (or PUBLIC_CENTRAL_API_BASE), ' +

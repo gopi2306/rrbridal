@@ -208,15 +208,80 @@ public static class SaleReturnPrintFlow
         }
     }
 
+    /// <summary>Sample credit note used by Settings → Preview credit note.</summary>
+    public static ThermalSaleReturnInput CreateSampleInput(StoreProfile store, int charWidth) => new()
+    {
+        Store = store,
+        CharWidth = charWidth is >= 32 and <= 56 ? charWidth : 48,
+        ReturnNo = "RET-SAMPLE-0001",
+        OriginalBillNo = "SAMPLE-0001",
+        UserName = "Admin",
+        Counter = "1",
+        ReturnDate = DateTime.Now.ToString("dd/MM/yy", CultureInfo.GetCultureInfo("en-IN")),
+        ReturnTime = DateTime.Now.ToString("h:mmtt", CultureInfo.GetCultureInfo("en-IN")).ToUpperInvariant(),
+        ReturnModeLabel = "Credit Note",
+        CreditNoteNo = "CN-SAMPLE-0001",
+        Lines = new List<SaleReturnLineSnap>
+        {
+            new() { Description = "Sample party wear suit - M to XXL", Qty = 1, Rate = 1095m, Amount = 1095m },
+            new() { Description = "Sample half saree", Qty = 2, Rate = 750m, Amount = 1500m },
+        },
+        TotalQty = 3,
+        ItemCount = 2,
+        GrossAmount = 2595m,
+        TaxTotal = 0m,
+        ReturnAmount = 2595m,
+        IsInterState = false,
+    };
+
+    /// <summary>Preview a given return with the chosen format (does not change saved settings).</summary>
+    public static Task<bool> ShowPreviewAsync(
+        AppServices services,
+        ThermalSaleReturnInput input,
+        CreditNotePrintFormat format) =>
+        ShowFromThermalInputAsync(services, input, input.ReturnNo, input.ReturnModeLabel, format);
+
     private static async Task<bool> ShowFromThermalInputAsync(
         AppServices services,
         ThermalSaleReturnInput input,
         string returnNo,
-        string returnModeLabel)
+        string returnModeLabel,
+        CreditNotePrintFormat? formatOverride = null)
     {
         var config = services.ReceiptConfig.Current;
         var printSettings = config.Print;
         var charWidth = printSettings.ReceiptCharWidth is >= 32 and <= 56 ? printSettings.ReceiptCharWidth : 48;
+        var format = formatOverride ?? printSettings.CreditNotePrintFormat;
+
+        if (format == CreditNotePrintFormat.A4)
+        {
+            var a4BarcodeNo = !string.IsNullOrWhiteSpace(input.CreditNoteNo) ? input.CreditNoteNo.Trim() : returnNo;
+            var a4Assets = await ThermalReceiptDocumentBuilder.BuildAssetsAsync(
+                config,
+                a4BarcodeNo,
+                services.ReceiptLogoCache);
+            var a4Doc = SaleReturnA4DocumentBuilder.Create(input, a4Assets.BillBarcode);
+            var a4Title = (SaleReturnA4DocumentBuilder.IsCreditNote(input) ? "Credit note" : "Sales return")
+                + (input.IsDuplicateCopy ? " duplicate (A4)" : " (A4)");
+
+            var a4Win = new Views.InvoicePrintPreviewWindow(
+                services,
+                a4Doc,
+                invoiceText: a4Title,
+                printInvoiceEnabled: true,
+                thermalDocument: null,
+                dualPrint: false,
+                forceThermalPrinter: false,
+                printerKindOverride: BillPrinterKind.OfficeInvoice)
+            {
+                Owner = Application.Current.MainWindow,
+                Title = a4Title,
+                Width = 720,
+                Height = 820,
+            };
+            a4Win.ShowDialog();
+            return a4Win.PrintSucceeded;
+        }
 
         var text = ThermalSaleReturnTextBuilder.Build(input);
         var barcodeNo = !string.IsNullOrWhiteSpace(input.CreditNoteNo)

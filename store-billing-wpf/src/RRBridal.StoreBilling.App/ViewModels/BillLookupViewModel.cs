@@ -45,10 +45,7 @@ public partial class BillLookupViewModel : ObservableObject
     public bool IsAdjustmentMode => ActiveMode == BillLookupMode.Adjustment;
     public bool ShowOriginalBillPanel => IsReturnMode || IsAdjustmentMode;
     public bool CanPostReturn =>
-        IsReturnMode && Return.BillLoaded && (
-            _services.PosBillingSettings.Current.AllowMultipleReturnsPerBill
-                ? Return.HasReturnableLines
-                : !Detail.HasReturn);
+        IsReturnMode && Return.BillLoaded && Return.HasReturnableLines;
     public bool ShowReturnAlreadyPostedMessage => IsReturnMode && Detail.HasReturn && !CanPostReturn;
     public bool CanPostAdjustment => IsAdjustmentMode && Adjustment.BillLoaded && !Detail.HasAdjustment;
 
@@ -72,7 +69,9 @@ public partial class BillLookupViewModel : ObservableObject
 
         Return.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(SaleReturnViewModel.BillLoaded) or nameof(SaleReturnViewModel.ShowPriorReturnQty))
+            if (e.PropertyName is nameof(SaleReturnViewModel.BillLoaded)
+                or nameof(SaleReturnViewModel.ShowPriorReturnQty)
+                or nameof(SaleReturnViewModel.HasReturnableLines))
                 NotifyReturnPostState();
         };
         Adjustment.PropertyChanged += (_, e) =>
@@ -241,12 +240,6 @@ public partial class BillLookupViewModel : ObservableObject
             return;
         }
 
-        if (!_services.PosBillingSettings.Current.AllowMultipleReturnsPerBill)
-        {
-            HasRemainingReturnableQty = !Detail.HasReturn;
-            return;
-        }
-
         var billDoc = await _services.BillDocuments.GetByBillNoAsync(billNo);
         if (billDoc == null)
         {
@@ -255,7 +248,9 @@ public partial class BillLookupViewModel : ObservableObject
         }
 
         HasRemainingReturnableQty = await _services.SaleReturnHistory.HasRemainingReturnableQtyAsync(
-            _services.StoreContext.StoreId, billDoc);
+            _services.StoreContext.StoreId,
+            billDoc,
+            _services.PosBillingSettings.Current.AllowMultipleReturnsPerBill);
     }
 
     private async Task OnReturnOrAdjustmentPostedAsync(string billNo)

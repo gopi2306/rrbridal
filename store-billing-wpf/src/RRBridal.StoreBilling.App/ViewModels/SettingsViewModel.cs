@@ -79,6 +79,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private InvoicePrintFormat _receiptPrintFormat = InvoicePrintFormat.Thermal;
 
     [ObservableProperty] private CreditPrintFormat _creditPrintFormat = CreditPrintFormat.Thermal;
+    [ObservableProperty] private CreditNotePrintFormat _creditNotePrintFormat = CreditNotePrintFormat.Thermal;
 
     [ObservableProperty] private bool _a4PrePrintedEnabled;
 
@@ -142,6 +143,9 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _billingCardChargePercentText = "0";
     [ObservableProperty] private string _billingCardChargeFlatAmountText = "0";
     [ObservableProperty] private bool _billingEnableGstinLookup;
+    [ObservableProperty] private string _billingDefaultStateName = "";
+
+    public IReadOnlyList<string> IndianStateOptions => IndianStates.Names;
 
     [ObservableProperty] private bool _uiShowSidebarMenu;
 
@@ -342,6 +346,32 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    public bool IsCreditNoteThermalPrintFormat
+    {
+        get => CreditNotePrintFormat == CreditNotePrintFormat.Thermal;
+        set
+        {
+            if (value)
+                CreditNotePrintFormat = CreditNotePrintFormat.Thermal;
+        }
+    }
+
+    public bool IsCreditNoteA4PrintFormat
+    {
+        get => CreditNotePrintFormat == CreditNotePrintFormat.A4;
+        set
+        {
+            if (value)
+                CreditNotePrintFormat = CreditNotePrintFormat.A4;
+        }
+    }
+
+    partial void OnCreditNotePrintFormatChanged(CreditNotePrintFormat value)
+    {
+        OnPropertyChanged(nameof(IsCreditNoteThermalPrintFormat));
+        OnPropertyChanged(nameof(IsCreditNoteA4PrintFormat));
+    }
+
     public bool IsOfficeInvoiceFormat =>
         ReceiptPrintFormat is InvoicePrintFormat.A4 or InvoicePrintFormat.A5
             or InvoicePrintFormat.A4Commercial or InvoicePrintFormat.A4TaxInvoice;
@@ -473,6 +503,7 @@ public partial class SettingsViewModel : ObservableObject
         ReceiptCharWidth = c.Print.ReceiptCharWidth is >= 32 and <= 56 ? c.Print.ReceiptCharWidth : 48;
         ReceiptPrintFormat = c.Print.PrintFormat;
         CreditPrintFormat = c.Print.CreditPrintFormat;
+        CreditNotePrintFormat = c.Print.CreditNotePrintFormat;
         A4PrePrintedEnabled = c.Print.A4PrePrintedEnabled;
         A5PrePrintedEnabled = c.Print.A5PrePrintedEnabled;
         AlsoPrintThermalFirst = c.Print.AlsoPrintThermalFirst;
@@ -621,6 +652,7 @@ public partial class SettingsViewModel : ObservableObject
         c.Print.ReceiptCharWidth = w;
         c.Print.PrintFormat = ReceiptPrintFormat;
         c.Print.CreditPrintFormat = CreditPrintFormat;
+        c.Print.CreditNotePrintFormat = CreditNotePrintFormat;
         c.Print.A4PrePrintedEnabled = A4PrePrintedEnabled;
         c.Print.A5PrePrintedEnabled = A5PrePrintedEnabled;
         c.Print.AlsoPrintThermalFirst =
@@ -653,6 +685,7 @@ public partial class SettingsViewModel : ObservableObject
             {
                 { "printFormat", ReceiptPrintFormat.ToString() },
                 { "creditPrintFormat", CreditPrintFormat.ToString() },
+                { "creditNotePrintFormat", CreditNotePrintFormat.ToString() },
                 { "a4PrePrintedEnabled", A4PrePrintedEnabled },
                 { "a5PrePrintedEnabled", A5PrePrintedEnabled },
                 { "thermalPrinter", SelectedThermalPrinterFullName ?? "" },
@@ -714,6 +747,25 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     public async Task PreviewReceiptSettingsAsync() =>
         await ShowReceiptSettingsPreviewAsync(isDuplicate: false);
+
+    [RelayCommand]
+    public async Task PreviewCreditNoteSettingsAsync()
+    {
+        try
+        {
+            var c = _services.ReceiptConfig.Current;
+            c.Print.CreditNotePrintFormat = CreditNotePrintFormat;
+            c.Print.ReceiptCharWidth = ReceiptCharWidth is >= 32 and <= 56 ? ReceiptCharWidth : 48;
+            var sample = SaleReturnPrintFlow.CreateSampleInput(c.Store, c.Print.ReceiptCharWidth);
+            await SaleReturnPrintFlow.ShowPreviewAsync(_services, sample, CreditNotePrintFormat);
+            LastActionText = $"Credit note preview ({CreditNotePrintFormat}).";
+        }
+        catch (Exception ex)
+        {
+            AppDialog.Show($"Credit note preview failed: {ex.Message}", "Settings",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     [RelayCommand]
     public async Task PreviewCreditReceiptSettingsAsync()
@@ -1202,6 +1254,7 @@ public partial class SettingsViewModel : ObservableObject
         BillingCardChargePercentText = _services.PosBillingSettings.Current.CardChargePercent.ToString("0.##");
         BillingCardChargeFlatAmountText = _services.PosBillingSettings.Current.CardChargeFlatAmount.ToString("0.##");
         BillingEnableGstinLookup = _services.PosBillingSettings.Current.EnableGstinLookup;
+        BillingDefaultStateName = IndianStates.Canonical(_services.PosBillingSettings.Current.DefaultStateName);
 
         LoadCounterScreenAccessEditor();
 
@@ -1379,6 +1432,7 @@ public partial class SettingsViewModel : ObservableObject
             s.CardChargePercent = Math.Max(0m, cardChargePct);
             s.CardChargeFlatAmount = Math.Max(0m, cardChargeFlat);
             s.EnableGstinLookup = BillingEnableGstinLookup;
+            s.DefaultStateName = IndianStates.Canonical(BillingDefaultStateName);
             if (ShowCounterScreenAccessEditor)
                 ApplyCounterScreenAccessToDocument(s);
         });
@@ -1445,6 +1499,7 @@ public partial class SettingsViewModel : ObservableObject
                 { "cardChargePercent", (double)Math.Max(0m, cardChargePct) },
                 { "cardChargeFlatAmount", (double)Math.Max(0m, cardChargeFlat) },
                 { "enableGstinLookup", BillingEnableGstinLookup },
+                { "defaultStateName", IndianStates.Canonical(BillingDefaultStateName) },
             },
         });
         if (!pushOk && !string.IsNullOrWhiteSpace(pushErr))

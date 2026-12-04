@@ -96,6 +96,16 @@ public sealed class AppServices
     public required GstinLookupService GstinLookup { get; init; }
     public UserSession? UserSession { get; set; }
 
+    /// <summary>Store home state: Settings value, else company profile state, else store GSTIN state.</summary>
+    public string DefaultStateName
+    {
+        get
+        {
+            var store = ReceiptConfig.Current.Store;
+            return IndianStates.ResolveDefault(PosBillingSettings.Current.DefaultStateName, store.StateName, store.Gstin);
+        }
+    }
+
     public Action? NotifyDaySessionChanged { get; set; }
 
     public static AppServices CreateDefault()

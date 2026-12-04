@@ -57,6 +57,13 @@ public static class CreditBillDocumentReader
         return cb == null ? 0m : ReadDecimal(cb, "amountPaid");
     }
 
+    /// <summary>Cumulative settlement discount (admin-only) already given on this credit bill.</summary>
+    public static decimal ReadDiscountGiven(BsonDocument doc)
+    {
+        var cb = GetCreditBilling(doc);
+        return cb == null ? 0m : ReadDecimal(cb, "discountGiven");
+    }
+
     public static decimal ReadBalanceDue(BsonDocument doc)
     {
         var cb = GetCreditBilling(doc);

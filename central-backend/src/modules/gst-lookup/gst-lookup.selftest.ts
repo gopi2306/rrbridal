@@ -11,6 +11,8 @@ import {
   resolveGstLookupBaseUrl,
   buildGstLookupUrl,
   DEFAULT_GST_LOOKUP_BASE_URL,
+  stateCodeFromGstin,
+  urlEmbedsApiKey,
 } from './gst-lookup.mapper';
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -67,10 +69,54 @@ function main() {
     'custom lookup URL',
   );
   assert(
-    buildGstLookupUrl(DEFAULT_GST_LOOKUP_BASE_URL, '33AAACC1206D1ZN') ===
-      'https://www.gstinapi.in/v1/gstin/33AAACC1206D1ZN',
-    'gstinapi path URL',
+    buildGstLookupUrl(DEFAULT_GST_LOOKUP_BASE_URL, '06AACCG0527D1Z8', 'KEY 1') ===
+      'https://sheet.gstincheck.co.in/check/KEY%201/06AACCG0527D1Z8',
+    'gstincheck path URL',
   );
+  assert(urlEmbedsApiKey(undefined), 'default URL embeds key');
+  assert(!urlEmbedsApiKey('https://www.gstinapi.in/v1/gstin'), 'legacy URL uses header');
+  assert(
+    buildGstLookupUrl('https://www.gstinapi.in/v1/gstin', '33AAACC1206D1ZN', 'k') ===
+      'https://www.gstinapi.in/v1/gstin/33AAACC1206D1ZN',
+    'legacy gstinapi path URL',
+  );
+  assert(stateCodeFromGstin('06aaccg0527d1z8') === '06', 'state code from GSTIN');
+  assert(stateCodeFromGstin('xx') === '', 'state code invalid');
+
+  const google = mapTaxpayerPayload(
+    {
+      flag: true,
+      message: 'GSTIN  found.',
+      data: {
+        sts: 'Active',
+        gstin: '06AACCG0527D1Z8',
+        tradeNam: 'GOOGLE INDIA PVT LTD',
+        lgnm: 'GOOGLE INDIA PRIVATE LIMTED',
+        pradr: {
+          addr: {
+            dst: 'Gurgaon',
+            loc: 'Silokhera',
+            city: '',
+            stcd: 'Haryana',
+            flno: '',
+            st: 'Sector- 15, Part-I',
+            pncd: '122002',
+            bno: 'Tower-B',
+            bnm: 'Unitech Signature Tower',
+          },
+        },
+        adadr: [],
+      },
+    },
+    '06AACCG0527D1Z8',
+  );
+  assert(google, 'gstincheck sample should map');
+  assert(google.name === 'GOOGLE INDIA PVT LTD', `google name=${google.name}`);
+  assert(google.state === 'Haryana', `google state=${google.state}`);
+  assert(google.stateCode === '06', `google stateCode=${google.stateCode}`);
+  assert(google.isActive === true, 'google active');
+  assert(google.pincode === '122002', `google pincode=${google.pincode}`);
+  assert(google.doorNo === 'Tower-B', `google doorNo=${google.doorNo}`);
 
   const gstinApi = mapTaxpayerPayload(
     {

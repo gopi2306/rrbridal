@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
@@ -117,6 +119,8 @@ public partial class CreditBillsViewModel : ObservableObject
 
         _services.PosBillingSettings.Load();
         var allowPartial = _services.PosBillingSettings.Current.CreditBillingAllowPartialCollection;
+        // Admin = POS 1 (primary counter), same rule as bill delete / Bill Lookup.
+        var canGiveDiscount = _services.StoreContext.IsPrimaryCounter;
 
         var dlg = new RecordCreditPaymentDialog(
             SelectedBill.BalanceDue,
@@ -125,12 +129,15 @@ public partial class CreditBillsViewModel : ObservableObject
             SelectedBill.BillNo,
             SelectedBill.CustomerPhone,
             null,
-            _services.CustomerCreditNotes)
+            _services.CustomerCreditNotes,
+            allowDiscount: canGiveDiscount)
         {
             Owner = Application.Current.MainWindow,
         };
         if (dlg.ShowDialog() != true || !dlg.Confirmed)
             return;
+
+        var discountAmount = canGiveDiscount ? dlg.DiscountAmount : 0m;
 
         if (dlg.SelectedPaymentMode == CreditReceivedPaymentMode.CreditNote)
         {
@@ -174,7 +181,8 @@ public partial class CreditBillsViewModel : ObservableObject
             dlg.TransactionNo,
             user,
             allowPartial,
-            dlg.PaymentLegs.Count > 0 ? dlg.PaymentLegs : null);
+            dlg.PaymentLegs.Count > 0 ? dlg.PaymentLegs : null,
+            discountAmount);
 
         if (!result.Success)
         {
@@ -217,6 +225,10 @@ public partial class CreditBillsViewModel : ObservableObject
                     AdvanceAtPost = SelectedBill.AdvancePaid,
                     AmountPaidThisTime = result.AmountPaid,
                     CumulativeAmountPaid = SelectedBill.AmountPaid + result.AmountPaid,
+                    DiscountThisTime = result.DiscountAmount,
+                    PaymentLegs = dlg.PaymentLegs.Count > 0
+                        ? dlg.PaymentLegs.Select(l => (ModeLabel(l.Mode), l.Amount)).ToList()
+                        : new List<(string Mode, decimal Amount)> { (ModeLabel(dlg.SelectedPaymentMode), result.AmountPaid) },
                     BalanceDue = result.BalanceDue,
                     Status = result.BalanceDue <= 0.009m
                         ? CreditBillDocumentReader.StatusSettled
@@ -236,6 +248,9 @@ public partial class CreditBillsViewModel : ObservableObject
 
         await Refresh();
     }
+
+    private static string ModeLabel(CreditReceivedPaymentMode mode) =>
+        mode == CreditReceivedPaymentMode.CreditNote ? "Credit Note" : mode.ToString();
 
     private bool CanRecordPayment() =>
         SelectedBill != null

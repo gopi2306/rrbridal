@@ -51,6 +51,11 @@ export class ReceiptPrintSettingsDto {
   @IsOptional()
   creditPrintFormat?: string;
 
+  @ApiProperty({ required: false, example: 'Thermal', description: 'Thermal | A4 (credit notes)' })
+  @IsString()
+  @IsOptional()
+  creditNotePrintFormat?: string;
+
   @ApiProperty({ required: false })
   @IsBoolean()
   @IsOptional()

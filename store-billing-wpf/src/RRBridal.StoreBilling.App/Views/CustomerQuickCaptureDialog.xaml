@@ -4,7 +4,7 @@
         xmlns:ui="clr-namespace:RRBridal.StoreBilling.App.Services.Ui"
         Title="Customer"
         Width="520"
-        Height="640"
+        Height="680"
         MinWidth="460"
         MinHeight="420"
         MaxWidth="620"
@@ -71,30 +71,64 @@
 
                     <TextBlock Text="Address &amp; tax" Style="{StaticResource TextSectionTitle}" Margin="0,0,0,10"/>
 
-                    <TextBlock Text="GSTIN" Style="{StaticResource FormFieldLabel}"/>
-                    <Grid Margin="0,0,0,4">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
+                    <TextBlock Text="GST type" Style="{StaticResource FormFieldLabel}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <RadioButton Content="Unregistered" GroupName="QuickCaptureGstType" Margin="0,0,16,0"
+                                     IsChecked="{Binding Compliance.IsUnregistered, Mode=TwoWay}"
+                                     AutomationProperties.Name="Unregistered"/>
+                        <RadioButton Content="GST registered" GroupName="QuickCaptureGstType"
+                                     IsChecked="{Binding Compliance.IsRegistered, Mode=TwoWay}"
+                                     AutomationProperties.Name="GST registered"/>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding ShowRegisteredFields, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="GSTIN *" Style="{StaticResource FormFieldLabel}"/>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox Style="{StaticResource RoundedTextBox}"
+                                     Text="{Binding Gstin, UpdateSourceTrigger=PropertyChanged}"
+                                     MaxLength="15"
+                                     CharacterCasing="Upper"
+                                     ui:InputRestriction.Kind="Gstin"
+                                     LostFocus="GstinBox_OnLostFocus"
+                                     AutomationProperties.AutomationId="customer-quick-capture-gstin-input"
+                                     AutomationProperties.Name="GSTIN"/>
+                            <Button Grid.Column="1" Content="Validate GST" Style="{StaticResource OutlineButton}"
+                                    MinWidth="96" Margin="8,0,0,0" VerticalAlignment="Center"
+                                    Click="SearchGstin_OnClick"
+                                    Visibility="{Binding ShowGstinLookup, Converter={StaticResource BoolToVis}}"
+                                    IsEnabled="{Binding CanSearchGstin}"
+                                    AutomationProperties.AutomationId="customer-quick-capture-gstin-search-button"
+                                    AutomationProperties.Name="Validate GST"/>
+                        </Grid>
+                        <TextBlock Text="{Binding Compliance.ValidationBadge}" Style="{StaticResource TextCaption}"
+                                   Margin="0,0,0,2"/>
+                        <TextBlock Text="{Binding GstinLookupStatus}" Style="{StaticResource TextCaption}"
+                                   TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding ShowUnregisteredFields, Converter={StaticResource BoolToVis}}"
+                                Margin="0,0,0,8">
+                        <TextBlock Text="KYC (optional)" Style="{StaticResource FormFieldLabel}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <RadioButton Content="Aadhaar" GroupName="QuickCaptureKycType" Margin="0,0,16,0"
+                                         IsChecked="{Binding Compliance.IsKycAadhaar, Mode=TwoWay}"/>
+                            <RadioButton Content="PAN" GroupName="QuickCaptureKycType"
+                                         IsChecked="{Binding Compliance.IsKycPan, Mode=TwoWay}"/>
+                        </StackPanel>
                         <TextBox Style="{StaticResource RoundedTextBox}"
-                                 Text="{Binding Gstin, UpdateSourceTrigger=PropertyChanged}"
-                                 MaxLength="15"
+                                 Text="{Binding Compliance.KycNumber, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="{Binding Compliance.KycMaxLength}"
                                  CharacterCasing="Upper"
-                                 ui:InputRestriction.Kind="Gstin"
-                                 LostFocus="GstinBox_OnLostFocus"
-                                 AutomationProperties.AutomationId="customer-quick-capture-gstin-input"
-                                 AutomationProperties.Name="GSTIN"/>
-                        <Button Grid.Column="1" Content="Search GST" Style="{StaticResource OutlineButton}"
-                                MinWidth="96" Margin="8,0,0,0" VerticalAlignment="Center"
-                                Click="SearchGstin_OnClick"
-                                Visibility="{Binding ShowGstinLookup, Converter={StaticResource BoolToVis}}"
-                                IsEnabled="{Binding CanSearchGstin}"
-                                AutomationProperties.AutomationId="customer-quick-capture-gstin-search-button"
-                                AutomationProperties.Name="Search GST"/>
-                    </Grid>
-                    <TextBlock Text="{Binding GstinLookupStatus}" Style="{StaticResource TextCaption}"
-                               TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                 ui:InputRestriction.Kind="Kyc"
+                                 ui:InputRestriction.KycType="{Binding Compliance.KycType}"
+                                 AutomationProperties.Name="KYC number"/>
+                        <TextBlock Text="{Binding Compliance.KycHint}" Style="{StaticResource TextCaption}"
+                                   Margin="0,4,0,0"/>
+                    </StackPanel>
 
                     <TextBlock Text="Door / plot" Style="{StaticResource FormFieldLabel}"/>
                     <TextBox Style="{StaticResource RoundedTextBox}"
@@ -141,11 +175,12 @@
                     </Grid>
 
                     <TextBlock Text="State" Style="{StaticResource FormFieldLabel}"/>
-                    <TextBox Style="{StaticResource RoundedTextBox}"
-                             Text="{Binding State, UpdateSourceTrigger=PropertyChanged}"
-                             Margin="0,0,0,8"
-                             AutomationProperties.AutomationId="customer-quick-capture-state-input"
-                             AutomationProperties.Name="State"/>
+                    <ComboBox HorizontalAlignment="Stretch" Margin="0,0,0,8"
+                              IsEditable="True"
+                              ItemsSource="{Binding IndianStateOptions}"
+                              Text="{Binding State, UpdateSourceTrigger=LostFocus}"
+                              AutomationProperties.AutomationId="customer-quick-capture-state-input"
+                              AutomationProperties.Name="State"/>
 
                     <Border BorderBrush="{StaticResource BrushBorder}" BorderThickness="0,1,0,0" Margin="0,6,0,14"/>
 

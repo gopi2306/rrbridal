@@ -100,6 +100,8 @@ public static class BillThermalMapper
             CustomerName = ReadString(doc, "customerName") ?? "",
             CustomerPhone = ReadString(doc, "customerPhone") ?? "",
             CustomerGstin = ReadString(doc, "customerGstin") ?? "",
+            CustomerAddress = ReadString(doc, "customerAddress") ?? "",
+            CustomerState = ReadString(doc, "customerState") ?? "",
             Lines = active,
             SubTotal = ReadDecimal(doc, "subTotal"),
             OriginalTaxTotal = ReadDecimal(doc, "originalTaxTotal"),

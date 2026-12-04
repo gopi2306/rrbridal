@@ -14,11 +14,13 @@ public enum InputRestrictionKind
     CustomerCode,
     Name,
     Gstin,
+    Kyc,
 }
 
 /// <summary>
 /// Attached behavior that blocks typed or pasted text the field does not accept,
 /// e.g. <c>ui:InputRestriction.Kind="Mobile"</c>.
+/// For KYC, also set <c>ui:InputRestriction.KycType</c> to <c>aadhaar</c> or <c>pan</c>.
 /// </summary>
 public static class InputRestriction
 {
@@ -28,11 +30,23 @@ public static class InputRestriction
         typeof(InputRestriction),
         new PropertyMetadata(InputRestrictionKind.None, OnKindChanged));
 
+    public static readonly DependencyProperty KycTypeProperty = DependencyProperty.RegisterAttached(
+        "KycType",
+        typeof(string),
+        typeof(InputRestriction),
+        new PropertyMetadata(""));
+
     public static InputRestrictionKind GetKind(DependencyObject element) =>
         (InputRestrictionKind)element.GetValue(KindProperty);
 
     public static void SetKind(DependencyObject element, InputRestrictionKind value) =>
         element.SetValue(KindProperty, value);
+
+    public static string GetKycType(DependencyObject element) =>
+        (string)element.GetValue(KycTypeProperty);
+
+    public static void SetKycType(DependencyObject element, string value) =>
+        element.SetValue(KycTypeProperty, value);
 
     public static Func<string, bool>? RuleFor(InputRestrictionKind kind) => kind switch
     {
@@ -41,6 +55,7 @@ public static class InputRestriction
         InputRestrictionKind.CustomerCode => CustomerInputRules.IsAcceptableCustomerCode,
         InputRestrictionKind.Name => CustomerInputRules.IsAcceptableName,
         InputRestrictionKind.Gstin => CustomerInputRules.IsAcceptableGstin,
+        InputRestrictionKind.Kyc => CustomerInputRules.IsAcceptableKyc,
         _ => null,
     };
 
@@ -63,11 +78,17 @@ public static class InputRestriction
 
     private static bool Accepts(TextBox box, string input)
     {
-        var rule = RuleFor(GetKind(box));
+        var kind = GetKind(box);
+        var normalized = box.CharacterCasing == CharacterCasing.Upper ? input.ToUpperInvariant() : input;
+        var proposed = ProposedText(box, normalized);
+
+        if (kind == InputRestrictionKind.Kyc)
+            return CustomerInputRules.IsAcceptableKyc(proposed, GetKycType(box));
+
+        var rule = RuleFor(kind);
         if (rule == null)
             return true;
-        var normalized = box.CharacterCasing == CharacterCasing.Upper ? input.ToUpperInvariant() : input;
-        return rule(ProposedText(box, normalized));
+        return rule(proposed);
     }
 
     private static void OnPreviewTextInput(object sender, TextCompositionEventArgs e)

@@ -42,7 +42,10 @@ public sealed class PosBillingSettingsDocument
     /// </summary>
     public BillPriceGstMode PriceGstMode { get; set; } = BillPriceGstMode.WithGst;
 
-    /// <summary>When true, a bill may have multiple partial return transactions; fully returned lines are disabled.</summary>
+    /// <summary>
+    /// When true, the same product line can be returned more than once and each return reduces the remaining quantity.
+    /// When false, each product line can be returned only once, for its full quantity. Other lines on the bill can still be returned later.
+    /// </summary>
     public bool AllowMultipleReturnsPerBill { get; set; }
 
     /// <summary>Master switch for Bill on credit (pay-later) option.</summary>
@@ -77,6 +80,12 @@ public sealed class PosBillingSettingsDocument
 
     /// <summary>When true, GSTIN search fills customer name/address from the GST taxpayer API.</summary>
     public bool EnableGstinLookup { get; set; }
+
+    /// <summary>
+    /// Store home state. New customers default to it, and a bill is CGST+SGST when the customer's
+    /// state matches and IGST otherwise. Blank falls back to the company profile state.
+    /// </summary>
+    public string DefaultStateName { get; set; } = "";
 
     /// <summary>Percent of card base amount charged when EnableCardCharge is true (0 = none).</summary>
     public decimal CardChargePercent { get; set; }

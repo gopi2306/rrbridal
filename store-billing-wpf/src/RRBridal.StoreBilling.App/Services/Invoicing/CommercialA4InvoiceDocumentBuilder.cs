@@ -35,8 +35,24 @@ public static class CommercialA4InvoiceDocumentBuilder
         };
 
         var activeLines = InvoiceLinePagination.ActiveLines(input);
-        var lastPageMax = Math.Min(linesPerPage, CommercialA4InvoiceLayout.LastPageLinesPerPage);
-        var chunks = InvoiceLinePagination.ChunkLinesFillThenFooterPage(activeLines, linesPerPage, lastPageMax);
+        // Fill pages by real available height; totals follow the last item when they fit.
+        var availableHeight = pageHeight - margin * 2;
+        var chunks = PlanPages(input, activeLines, contentWidth, availableHeight);
+        var scale = 1.0;
+        if (chunks.Count > 1)
+        {
+            // Just over one page: shrink slightly to keep the bill on a single A4 page.
+            foreach (var s in InvoicePageFit.ShrinkSteps)
+            {
+                var fitted = PlanPages(input, activeLines, contentWidth / s, availableHeight / s);
+                if (fitted.Count == 1)
+                {
+                    chunks = fitted;
+                    scale = s;
+                    break;
+                }
+            }
+        }
 
         for (var pageIndex = 0; pageIndex < chunks.Count; pageIndex++)
         {
@@ -45,7 +61,7 @@ public static class CommercialA4InvoiceDocumentBuilder
             var showHeader = pageIndex == 0;
             var pageVisual = BuildPageVisual(
                 input, contentWidth, pageWidth, pageHeight, margin,
-                chunks[pageIndex], isLastPage, hasMoreLinePages, showHeader);
+                chunks[pageIndex], isLastPage, hasMoreLinePages, showHeader, scale);
 
             if (pageIndex == 0)
                 doc.Blocks.Add(new BlockUIContainer(pageVisual));
@@ -69,7 +85,8 @@ public static class CommercialA4InvoiceDocumentBuilder
         IReadOnlyList<InvoiceLineSnap> pageLines,
         bool isLastPage,
         bool hasMoreLinePages,
-        bool showHeader)
+        bool showHeader,
+        double scale = 1.0)
     {
         var bodyPt = CommercialA4InvoiceLayout.BodyPt;
         var smallPt = CommercialA4InvoiceLayout.SmallPt;
@@ -81,11 +98,15 @@ public static class CommercialA4InvoiceDocumentBuilder
             Background = Brushes.White,
         };
 
+        // With scale < 1 the page is laid out on a larger virtual canvas and shrunk to fit by a Viewbox.
+        var physicalWidth = contentWidth;
+        var physicalHeight = pageHeight - margin * 2;
+        contentWidth /= scale;
         var content = new Grid
         {
-            Margin = new Thickness(margin),
+            Margin = scale < 1.0 ? new Thickness(0) : new Thickness(margin),
             Width = contentWidth,
-            Height = pageHeight - margin * 2,
+            Height = physicalHeight / scale,
         };
 
         var row = 0;
@@ -101,7 +122,23 @@ public static class CommercialA4InvoiceDocumentBuilder
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
-        root.Children.Add(content);
+        if (scale < 1.0)
+        {
+            root.Children.Add(new Viewbox
+            {
+                Width = physicalWidth,
+                Height = physicalHeight,
+                Margin = new Thickness(margin),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Stretch = Stretch.Uniform,
+                Child = content,
+            });
+        }
+        else
+        {
+            root.Children.Add(content);
+        }
 
         var title = BuildTitleRow(contentWidth, bodyPt, showHeader, input.BillNo);
         Grid.SetRow(title, row++);
@@ -136,6 +173,73 @@ public static class CommercialA4InvoiceDocumentBuilder
         }
 
         return root;
+    }
+
+    private static double MeasureHeight(UIElement element, double width)
+    {
+        element.Measure(new Size(width, double.PositiveInfinity));
+        return element.DesiredSize.Height;
+    }
+
+    /// <summary>Height of one item row: at least the standard row height, taller when the description wraps.</summary>
+    private static double MeasureLineRowHeight(InvoiceLineSnap line, double[] colWidths, double rowH, Thickness cellPadding)
+    {
+        var text = CommercialA4InvoiceVisuals.Text(
+            line.Description ?? "",
+            CommercialA4InvoiceLayout.TableRowPt,
+            FontWeights.Normal,
+            TextAlignment.Left,
+            wrap: true);
+        var textWidth = Math.Max(1, colWidths[1] - cellPadding.Left - cellPadding.Right - 1);
+        text.Measure(new Size(textWidth, double.PositiveInfinity));
+        return Math.Max(rowH, text.DesiredSize.Height + cellPadding.Top + cellPadding.Bottom);
+    }
+
+    /// <summary>
+    /// Splits the items over A4 pages by measured height (rows grow with wrapped descriptions). Totals stay
+    /// under the last item when they fit, otherwise they go to a final page.
+    /// </summary>
+    internal static List<IReadOnlyList<InvoiceLineSnap>> PlanPages(
+        ThermalInvoiceInput input, IReadOnlyList<InvoiceLineSnap> lines, double contentWidth, double availableHeight)
+    {
+        if (lines.Count == 0)
+            return new List<IReadOnlyList<InvoiceLineSnap>> { Array.Empty<InvoiceLineSnap>() };
+
+        const double safety = 8;
+        var bodyPt = CommercialA4InvoiceLayout.BodyPt;
+        var smallPt = CommercialA4InvoiceLayout.SmallPt;
+        var contentHeight = availableHeight - safety;
+        var rowH = InvoiceImageScaling.MmToPx(CommercialA4InvoiceLayout.TableRowHeightMm);
+
+        var titleFirst = MeasureHeight(BuildTitleRow(contentWidth, bodyPt, true, input.BillNo), contentWidth);
+        var titleNext = MeasureHeight(BuildTitleRow(contentWidth, bodyPt, false, input.BillNo), contentWidth);
+        var meta = MeasureHeight(BuildMetaSection(input, contentWidth, bodyPt, smallPt), contentWidth);
+
+        var footerH =
+            MeasureHeight(BuildAmountInWords(input, contentWidth, bodyPt), contentWidth)
+            + MeasureHeight(BuildDeclarationFooter(input, contentWidth, bodyPt, smallPt), contentWidth)
+            + MeasureHeight(SectionBorder(BuildFooterNote(input, bodyPt, smallPt), new Thickness(1, 0, 1, 1)), contentWidth)
+            + rowH * (2 + (input.ManualDiscountAmount > 0 ? 1 : 0)); // subtotal / discount / total rows in table
+
+        var chrome = rowH * 2; // column header + spacer row
+        var padH = InvoiceImageScaling.MmToPx(CommercialA4InvoiceLayout.TableCellPaddingHorizontalMm);
+        var padV = InvoiceImageScaling.MmToPx(CommercialA4InvoiceLayout.TableCellPaddingVerticalMm);
+        var cellPadding = new Thickness(padH, padV, padH, padV);
+        var colWidths = CommercialA4InvoiceLayout.ComputeColumnWidths(contentWidth);
+
+        var heights = lines.Select(l => MeasureLineRowHeight(l, colWidths, rowH, cellPadding)).ToList();
+        var plan = CreditA4Pagination.PlanRows(
+            heights,
+            contentHeight - titleFirst - meta - chrome,
+            contentHeight - titleNext - chrome,
+            footerH);
+
+        var chunks = new List<IReadOnlyList<InvoiceLineSnap>>();
+        foreach (var (start, count) in plan.Pages)
+            chunks.Add(lines.Skip(start).Take(count).ToList());
+        if (plan.FooterOnOwnPage)
+            chunks.Add(Array.Empty<InvoiceLineSnap>());
+        return chunks;
     }
 
     private static UIElement BuildTitleRow(double contentWidth, double bodyPt, bool showHeader, string? billNo)
@@ -317,17 +421,15 @@ public static class CommercialA4InvoiceDocumentBuilder
     {
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         stack.Children.Add(CommercialA4InvoiceVisuals.Text(label, bodyPt, FontWeights.Bold, verticalAlign: VerticalAlignment.Top));
-        stack.Children.Add(CommercialA4InvoiceVisuals.Text(input.CustomerName?.Trim() ?? "", bodyPt, verticalAlign: VerticalAlignment.Top));
-
-        var buyerPhone = input.CustomerPhone?.Trim() ?? "";
-        if (buyerPhone.Length > 0)
-            stack.Children.Add(CommercialA4InvoiceVisuals.Text($"Phone: {buyerPhone}", smallPt, verticalAlign: VerticalAlignment.Top));
-
-        var buyerGstin = (input.CustomerGstin ?? "").Trim();
-        stack.Children.Add(CommercialA4InvoiceVisuals.Text(
-            string.IsNullOrEmpty(buyerGstin) ? "GSTIN/UIN:" : $"GSTIN/UIN: {buyerGstin}",
-            smallPt,
-            verticalAlign: VerticalAlignment.Top));
+        var party = InvoicePartyLines.From(input);
+        stack.Children.Add(CommercialA4InvoiceVisuals.Text(party.Name, bodyPt, FontWeights.Bold, verticalAlign: VerticalAlignment.Top));
+        foreach (var line in party.AddressLines)
+            stack.Children.Add(CommercialA4InvoiceVisuals.Text(line, smallPt, verticalAlign: VerticalAlignment.Top));
+        if (party.Phone.Length > 0)
+            stack.Children.Add(CommercialA4InvoiceVisuals.Text(party.Phone, smallPt, verticalAlign: VerticalAlignment.Top));
+        stack.Children.Add(CommercialA4InvoiceVisuals.Text(party.GstinLine, smallPt, verticalAlign: VerticalAlignment.Top));
+        if (party.StateLine.Length > 0)
+            stack.Children.Add(CommercialA4InvoiceVisuals.Text(party.StateLine, smallPt, verticalAlign: VerticalAlignment.Top));
 
         return CommercialA4InvoiceVisuals.MetaBlockCell(stack, sectionPad, drawBottomBorder);
     }
@@ -364,7 +466,7 @@ public static class CommercialA4InvoiceDocumentBuilder
 
         table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rowH) });
         for (var i = 0; i < pageLines.Count; i++)
-            table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rowH) });
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = rowH });
         table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         for (var i = 0; i < footerRows; i++)
             table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rowH) });

@@ -11,6 +11,7 @@ namespace RRBridal.StoreBilling.App.Views;
 public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
 {
     private readonly GstinLookupService? _gstinLookup;
+    private readonly string _defaultState;
     private string _customerName = "";
     private string _mobileNo = "";
     private string _telephone = "";
@@ -37,6 +38,13 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
     public bool Saved { get; private set; }
 
     public bool WantsAdvancedSearch { get; private set; }
+
+    public CustomerComplianceModel Compliance { get; } = new();
+
+    public IReadOnlyList<string> IndianStateOptions => IndianStates.Names;
+
+    public bool ShowRegisteredFields => Compliance.IsRegistered;
+    public bool ShowUnregisteredFields => Compliance.IsUnregistered;
 
     public string CustomerName
     {
@@ -65,7 +73,12 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
     public string Gstin
     {
         get => _gstin;
-        set { _gstin = value; OnPropChanged(); }
+        set
+        {
+            _gstin = value;
+            Compliance.OnGstinEdited(value);
+            OnPropChanged();
+        }
     }
 
     public string DoorNo
@@ -133,7 +146,8 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
         }
     }
 
-    public bool ShowGstinLookup => _gstinLookup?.IsEnabled == true && IsNewCustomer;
+    public bool ShowGstinLookup =>
+        Compliance.IsRegistered && _gstinLookup?.IsEnabled == true && IsNewCustomer;
 
     public bool CanSearchGstin => ShowGstinLookup && !IsGstinLookupBusy;
 
@@ -151,15 +165,18 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
         int exactMatchCount,
         GstinLookupService? gstinLookup = null,
         string? initialGstin = null,
-        GstinLookupDetails? prefillLookup = null)
+        GstinLookupDetails? prefillLookup = null,
+        string? defaultState = null)
     {
         ExistingMatch = existingMatch;
         IsNewCustomer = isNewCustomer;
         ExactMatchCount = exactMatchCount;
         _gstinLookup = gstinLookup;
+        _defaultState = IndianStates.Canonical(defaultState);
 
         InitializeComponent();
         DataContext = this;
+        Compliance.PropertyChanged += OnCompliancePropertyChanged;
 
         MobileNo = initialPhone;
         CustomerName = initialName;
@@ -172,12 +189,21 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
                 ? $"{exactMatchCount} customers match this mobile. Showing the first — use Advanced search to pick another."
                 : "Existing customer found — confirm or edit name, then save.";
 
+        if (IsNewCustomer)
+        {
+            Compliance.Reset();
+            if (string.IsNullOrWhiteSpace(State))
+                State = _defaultState;
+        }
+
         if (prefillLookup != null && IsNewCustomer)
         {
             ApplyGstinLookup(prefillLookup, GstinLookupApplyMode.OverwriteAddress);
             if (string.IsNullOrWhiteSpace(Gstin))
                 Gstin = GstinLookupMapper.Normalize(prefillLookup.Gstin);
             _lastLookedUpGstin = GstinLookupMapper.Normalize(prefillLookup.Gstin);
+            Compliance.IsRegistered = true;
+            Compliance.MarkValidated(_lastLookedUpGstin);
             GstinLookupStatus = GstinLookupMapper.StatusMessage(prefillLookup);
         }
 
@@ -185,6 +211,8 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
         OnPropChanged(nameof(ShowExtendedFields));
         OnPropChanged(nameof(ShowGstinLookup));
         OnPropChanged(nameof(CanSearchGstin));
+        OnPropChanged(nameof(ShowRegisteredFields));
+        OnPropChanged(nameof(ShowUnregisteredFields));
 
         Loaded += (_, _) =>
         {
@@ -197,6 +225,26 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
                 NameBox.SelectAll();
             }
         };
+    }
+
+    private void OnCompliancePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(CustomerComplianceModel.CustomerType)
+            or nameof(CustomerComplianceModel.IsRegistered)
+            or nameof(CustomerComplianceModel.IsUnregistered))
+        {
+            if (Compliance.IsUnregistered && !string.IsNullOrWhiteSpace(Gstin))
+            {
+                Gstin = "";
+                GstinLookupStatus = "";
+                _lastLookedUpGstin = "";
+            }
+
+            OnPropChanged(nameof(ShowRegisteredFields));
+            OnPropChanged(nameof(ShowUnregisteredFields));
+            OnPropChanged(nameof(ShowGstinLookup));
+            OnPropChanged(nameof(CanSearchGstin));
+        }
     }
 
     private async void SearchGstin_OnClick(object sender, RoutedEventArgs e) =>
@@ -233,6 +281,8 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
             ApplyGstinLookup(data, mode);
             _lastLookedUpGstin = GstinLookupMapper.Normalize(data.Gstin);
             Gstin = _lastLookedUpGstin;
+            Compliance.IsRegistered = true;
+            Compliance.MarkValidated(_lastLookedUpGstin);
             GstinLookupStatus = GstinLookupMapper.StatusMessage(data);
             StatusText = GstinLookupStatus;
         }
@@ -281,6 +331,10 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
         Pincode = Pincode.Trim(),
         State = State.Trim(),
         IsCreditCustomer = IsCreditCustomer,
+        CustomerType = Compliance.CustomerType,
+        GstinValidated = Compliance.GstinValidated,
+        KycType = Compliance.KycType,
+        KycNumber = Compliance.KycNumber,
     };
 
     private void Save_OnClick(object sender, RoutedEventArgs e)
@@ -327,6 +381,16 @@ public partial class CustomerQuickCaptureDialog : Window, INotifyPropertyChanged
         {
             ShowValidation("Email address does not look valid.");
             return false;
+        }
+
+        if (IsNewCustomer)
+        {
+            var complianceError = Compliance.Validate(Gstin);
+            if (complianceError != null)
+            {
+                ShowValidation(complianceError);
+                return false;
+            }
         }
 
         HideValidation();

@@ -3,12 +3,17 @@ import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { FilterCustomerDto } from './dto/filter-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
+import { ValidateGstBulkDto } from './dto/validate-gst-bulk.dto';
+import { CustomerGstValidationService } from './customer-gst-validation.service';
 import { CustomersService } from './customers.service';
 
 @ApiTags('customers')
 @Controller('customers')
 export class CustomersController {
-  constructor(private readonly customersService: CustomersService) {}
+  constructor(
+    private readonly customersService: CustomersService,
+    private readonly gstValidation: CustomerGstValidationService,
+  ) {}
 
   @Post()
   async create(@Body() dto: CreateCustomerDto) {
@@ -18,6 +23,11 @@ export class CustomersController {
   @Post('filter')
   async filter(@Body() dto: FilterCustomerDto) {
     return await this.customersService.filter(dto);
+  }
+
+  @Post('gst/validate-bulk')
+  async validateGstBulk(@Body() dto: ValidateGstBulkDto) {
+    return await this.gstValidation.validateBulk(dto);
   }
 
   @Get(':id')

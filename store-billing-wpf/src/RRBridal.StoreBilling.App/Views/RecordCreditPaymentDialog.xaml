@@ -20,6 +20,12 @@
                 </StackPanel>
             </Border>
 
+            <!-- Admin-only settlement discount (POS 1). Reduces the balance; not collected as cash. -->
+            <StackPanel x:Name="DiscountPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                <TextBlock Text="Discount (₹) — admin only" Foreground="{StaticResource BrushTextMuted}" FontSize="11" Margin="0,0,0,6"/>
+                <TextBox x:Name="DiscountBox" Style="{StaticResource RoundedTextBox}" AutomationProperties.AutomationId="record-credit-payment-discount-input" AutomationProperties.Name="Discount"/>
+            </StackPanel>
+
             <TextBlock Text="Payment mode" Foreground="{StaticResource BrushTextMuted}" FontSize="11" Margin="0,16,0,8"/>
             <WrapPanel Margin="0,0,0,4">
                 <RadioButton x:Name="CashRadio" Content="Cash" IsChecked="True" Margin="0,0,12,8"/>

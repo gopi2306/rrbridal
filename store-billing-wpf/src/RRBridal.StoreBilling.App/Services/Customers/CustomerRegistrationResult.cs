@@ -17,6 +17,9 @@ public sealed class CustomerRegistrationResult
 
     public string Gstin { get; init; } = "";
 
+    /// <summary>Customer state, used to choose CGST+SGST or IGST on the bill.</summary>
+    public string State { get; init; } = "";
+
     public required string DoorNo { get; init; }
 
     public required string Street { get; init; }

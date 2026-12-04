@@ -32,6 +32,13 @@ public sealed class CustomerMatch
     public string Gstin { get; init; } = "";
     public bool IsCreditCustomer { get; init; }
 
+    /// <summary><c>registered</c> / <c>unregistered</c>; derived from GSTIN for older rows.</summary>
+    public string CustomerType { get; init; } = CustomerKyc.Unregistered;
+    public bool GstinValidated { get; init; }
+    public string KycType { get; init; } = "";
+    /// <summary>Masked (********1234) when it came from a Central list; full only from the detail call.</summary>
+    public string KycNumber { get; init; } = "";
+
     public string DisplayLine => string.IsNullOrWhiteSpace(Phone)
         ? Name
         : $"{Name}  —  {Phone}";
@@ -178,6 +185,12 @@ public sealed class CustomerLookupService
                 Pincode = d.GetValue("pincode", "").AsString,
                 Gstin = d.GetValue("gstin", "").AsString,
                 IsCreditCustomer = d.Contains("isCreditCustomer") && d["isCreditCustomer"].ToBoolean(),
+                CustomerType = CustomerKyc.ResolveCustomerType(
+                    d.GetValue("customerType", "").AsString,
+                    d.GetValue("gstin", "").AsString),
+                GstinValidated = d.Contains("gstinValidated") && d["gstinValidated"].ToBoolean(),
+                KycType = d.GetValue("kycType", "").AsString,
+                KycNumber = d.GetValue("kycNumber", "").AsString,
             };
         }).ToList();
     }
@@ -254,6 +267,12 @@ public sealed class CustomerLookupService
                 && (icc.ValueKind == JsonValueKind.True
                     || (icc.ValueKind == JsonValueKind.String
                         && bool.TryParse(icc.GetString(), out var b) && b)),
+            CustomerType = CustomerKyc.ResolveCustomerType(
+                ReadJsonString(el, "customerType"),
+                ReadJsonString(el, "gstin")),
+            GstinValidated = el.TryGetProperty("gstinValidated", out var gv) && gv.ValueKind == JsonValueKind.True,
+            KycType = ReadJsonString(el, "kycType"),
+            KycNumber = ReadJsonString(el, "kycNumber"),
         };
     }
 

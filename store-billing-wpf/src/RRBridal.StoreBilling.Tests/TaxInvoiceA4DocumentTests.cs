@@ -274,16 +274,67 @@ public class TaxInvoiceA4DocumentTests
     }
 
     [Fact]
-    public void Document_overflow_lines_use_second_page_for_footer_without_meta()
+    public void Document_sixteen_lines_keep_totals_on_same_page_when_space_allows()
     {
         var (pageCount, text) = OnSta(() =>
         {
-            var input = SampleBill(isInterState: false, lineCount: 18);
+            var input = SampleBill(isInterState: false, lineCount: 16);
             var doc = TaxInvoiceA4DocumentBuilder.Create(input);
             return (CountDocumentPages(doc), CollectDocumentText(doc));
         });
 
-        Assert.True(pageCount >= 2, $"Expected multi-page tax invoice for 18 lines, got {pageCount} page(s).");
+        Assert.Equal(1, pageCount);
+        Assert.Contains("GST breakup", text);
+        Assert.DoesNotContain("Tax Invoice (Continued)", text);
+    }
+
+    [Fact]
+    public void ChunkByCapacity_puts_footer_on_same_page_when_it_fits()
+    {
+        var lines = Lines(16);
+        var chunks = InvoiceLinePagination.ChunkByCapacity(lines, 30, 20, 40, 30);
+
+        Assert.Single(chunks);
+        Assert.Equal(16, chunks[0].Count);
+    }
+
+    [Fact]
+    public void ChunkByCapacity_uses_footer_only_page_when_items_fill_page()
+    {
+        var chunks = InvoiceLinePagination.ChunkByCapacity(Lines(25), 30, 20, 40, 30);
+
+        Assert.Equal(2, chunks.Count);
+        Assert.Equal(25, chunks[0].Count);
+        Assert.Empty(chunks[1]);
+    }
+
+    [Fact]
+    public void ChunkByCapacity_spills_items_across_pages_and_keeps_footer_last()
+    {
+        var chunks = InvoiceLinePagination.ChunkByCapacity(Lines(80), 30, 20, 40, 30);
+
+        Assert.Equal(80, chunks.Sum(c => c.Count));
+        Assert.Equal(30, chunks[0].Count);
+        Assert.Equal(40, chunks[1].Count);
+        Assert.Equal(10, chunks[2].Count);
+    }
+
+    private static List<InvoiceLineSnap> Lines(int count) =>
+        Enumerable.Range(1, count)
+            .Select(i => new InvoiceLineSnap { LineNo = i, Description = $"Item {i}", Qty = 1, Amount = 100, TaxableAmount = 95 })
+            .ToList();
+
+    [Fact]
+    public void Document_overflow_lines_use_second_page_for_footer_without_meta()
+    {
+        var (pageCount, text) = OnSta(() =>
+        {
+            var input = SampleBill(isInterState: false, lineCount: 90);
+            var doc = TaxInvoiceA4DocumentBuilder.Create(input);
+            return (CountDocumentPages(doc), CollectDocumentText(doc));
+        });
+
+        Assert.True(pageCount >= 2, $"Expected multi-page tax invoice for 90 lines, got {pageCount} page(s).");
         Assert.Contains("Subtotal", text);
         Assert.Contains("Total", text);
         Assert.Contains("GST breakup", text);

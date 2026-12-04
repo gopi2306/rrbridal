@@ -259,6 +259,11 @@ public sealed class ReceiptConfigSyncService
             && Enum.TryParse<CreditPrintFormat>(creditFormat, ignoreCase: true, out var cpf))
             print.CreditPrintFormat = cpf;
 
+        var creditNoteFormat = GetString(settings, "creditNotePrintFormat");
+        if (!string.IsNullOrWhiteSpace(creditNoteFormat)
+            && Enum.TryParse<CreditNotePrintFormat>(creditNoteFormat, ignoreCase: true, out var cnpf))
+            print.CreditNotePrintFormat = cnpf;
+
         if (TryGetProperty(settings, "a4PrePrintedEnabled", out var a4en)
             && (a4en.ValueKind == JsonValueKind.True || a4en.ValueKind == JsonValueKind.False))
             print.A4PrePrintedEnabled = a4en.GetBoolean();
@@ -312,6 +317,7 @@ public sealed class ReceiptConfigSyncService
             alwaysUsePrintDialog = print.AlwaysUsePrintDialog,
             printFormat = print.PrintFormat.ToString(),
             creditPrintFormat = print.CreditPrintFormat.ToString(),
+            creditNotePrintFormat = print.CreditNotePrintFormat.ToString(),
             a4PrePrintedEnabled = print.A4PrePrintedEnabled,
             a5PrePrintedEnabled = print.A5PrePrintedEnabled,
             alsoPrintThermalFirst = print.AlsoPrintThermalFirst,

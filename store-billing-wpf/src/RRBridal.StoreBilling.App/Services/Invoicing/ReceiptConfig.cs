@@ -19,6 +19,13 @@ public enum CreditPrintFormat
     A4,
 }
 
+/// <summary>Print format for credit notes (sales return / credit note receipts and their duplicates).</summary>
+public enum CreditNotePrintFormat
+{
+    Thermal,
+    A4,
+}
+
 public sealed class ReceiptConfigDocument
 {
     public StoreProfile Store { get; set; } = new();
@@ -108,6 +115,9 @@ public sealed class ReceiptPrintSettings
 
     /// <summary>A4 or thermal for Bill on credit and Credit Bills balance receipts.</summary>
     public CreditPrintFormat CreditPrintFormat { get; set; } = CreditPrintFormat.Thermal;
+
+    /// <summary>Thermal (80mm) or A4 template for credit notes / sales return receipts.</summary>
+    public CreditNotePrintFormat CreditNotePrintFormat { get; set; } = CreditNotePrintFormat.Thermal;
 
     public string? CentralPrinterHint { get; set; }
 

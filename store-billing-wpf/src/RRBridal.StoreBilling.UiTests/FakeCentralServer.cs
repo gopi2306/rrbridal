@@ -249,6 +249,7 @@ internal sealed class FakeCentralServer : IDisposable
                 fullAddress = "12-3, Bridal Plaza, Road No 1, Madhapur, Telangana, 500081",
                 city = "Madhapur",
                 state = "Telangana",
+                stateCode = "36",
                 pincode = "500081",
             });
         if (path == "/api/customers")
@@ -359,6 +360,10 @@ internal sealed class FakeCentralServer : IDisposable
         state = "Karnataka",
         pincode = "560001",
         isCreditCustomer = true,
+        customerType = "unregistered",
+        gstinValidated = false,
+        kycType = "pan",
+        kycNumber = "******234F",
     };
 
     private static object SalesmanPayload() => new

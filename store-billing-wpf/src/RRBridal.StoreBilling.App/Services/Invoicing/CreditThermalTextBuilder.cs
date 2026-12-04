@@ -52,6 +52,8 @@ public static class CreditThermalTextBuilder
         Line(Pair("Advance", MoneyMath.FormatRupee(input.AdvanceAtPost), w));
         Line(Pair("Paid now", MoneyMath.FormatRupee(input.AmountPaidThisTime), w));
         Line(Pair("Paid total", MoneyMath.FormatRupee(input.CumulativeAmountPaid), w));
+        if (input.DiscountThisTime > 0)
+            Line(Pair("Discount", MoneyMath.FormatRupee(input.DiscountThisTime), w));
         Line(Pair("Balance due", MoneyMath.FormatRupee(input.BalanceDue), w));
         Rule();
         if (!string.IsNullOrWhiteSpace(input.PaymentMode))
@@ -72,6 +74,8 @@ public static class CreditThermalTextBuilder
                 var label = string.IsNullOrWhiteSpace(row.Kind) ? "pay" : row.Kind;
                 Line($"{row.ReceivedAtDisplay} [{label}]");
                 Line($"  {MoneyMath.FormatRupee(row.Amount)}  {row.Mode}");
+                if (row.Discount > 0)
+                    Line($"  Discount {MoneyMath.FormatRupee(row.Discount)}");
                 if (!string.IsNullOrWhiteSpace(row.Reference))
                     Line($"  Ref: {row.Reference}");
             }

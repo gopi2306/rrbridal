@@ -101,4 +101,62 @@ public sealed class GstinLookupMapperTests
         Assert.Equal("RR Bridal", applied.Name);
         Assert.Equal("12-3", applied.DoorNo);
     }
+
+    [Fact]
+    public void ResolveState_prefers_name_then_state_code()
+    {
+        Assert.Equal(
+            "Haryana",
+            GstinLookupMapper.ResolveState(new GstinLookupDetails
+            {
+                State = "Haryana",
+                StateCode = "06",
+                Gstin = "06AACCG0527D1Z8",
+            }));
+
+        Assert.Equal(
+            "Haryana",
+            GstinLookupMapper.ResolveState(new GstinLookupDetails
+            {
+                State = "",
+                StateCode = "06",
+                Gstin = "06AACCG0527D1Z8",
+            }));
+
+        Assert.Equal(
+            "Haryana",
+            GstinLookupMapper.ResolveState(new GstinLookupDetails
+            {
+                State = "",
+                StateCode = "",
+                Gstin = "06AACCG0527D1Z8",
+            }));
+    }
+
+    [Fact]
+    public void Apply_always_overwrites_state_from_gstin()
+    {
+        var sample = Sample();
+        var applied = GstinLookupMapper.Apply(
+            new GstinLookupDetails
+            {
+                Gstin = sample.Gstin,
+                Name = sample.Name,
+                LegalName = sample.LegalName,
+                TradeName = sample.TradeName,
+                Status = sample.Status,
+                IsActive = sample.IsActive,
+                DoorNo = sample.DoorNo,
+                Street = sample.Street,
+                FullAddress = sample.FullAddress,
+                City = sample.City,
+                State = sample.State,
+                StateCode = "36",
+                Pincode = sample.Pincode,
+            },
+            new GstinLookupFieldSet { State = "Maharashtra" },
+            GstinLookupApplyMode.FillEmpty);
+
+        Assert.Equal("Telangana", applied.State);
+    }
 }

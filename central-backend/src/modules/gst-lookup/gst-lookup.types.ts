@@ -10,6 +10,8 @@ export type GstLookupResult = {
   fullAddress: string;
   city: string;
   state: string;
+  /** Two-digit GST state code (first two digits of the GSTIN). */
+  stateCode: string;
   pincode: string;
 };
 

@@ -18,6 +18,13 @@ export class DocumentNumberConfig {
   @Prop({ required: true, default: 1 })
   startFrom!: number;
 
+  /**
+   * Bill numbers only. Tokens: {prefix} {yyyyMMdd} {store} {pos} {seq}.
+   * Other document types leave this empty and use prefix + padded sequence.
+   */
+  @Prop({ default: '' })
+  pattern?: string;
+
   @Prop()
   label?: string;
 

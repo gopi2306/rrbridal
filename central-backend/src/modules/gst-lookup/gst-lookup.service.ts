@@ -9,6 +9,7 @@ import {
   mapTaxpayerPayload,
   requireApiKey,
   requireValidGstin,
+  urlEmbedsApiKey,
 } from './gst-lookup.mapper';
 import { GstLookupResult } from './gst-lookup.types';
 
@@ -19,16 +20,17 @@ export class GstLookupService {
   async lookup(gstinRaw: string | undefined): Promise<GstLookupResult> {
     const gstin = requireValidGstin(gstinRaw);
     const apiKey = requireApiKey(process.env.GST_LOOKUP_API_KEY);
-    const url = buildGstLookupUrl(process.env.GST_LOOKUP_BASE_URL ?? '', gstin);
+    const baseUrl = process.env.GST_LOOKUP_BASE_URL ?? '';
+    // The URL may embed the API key (gstincheck) — keep it out of logs.
+    const url = buildGstLookupUrl(baseUrl, gstin, apiKey);
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (!urlEmbedsApiKey(baseUrl)) headers['x-api-key'] = apiKey;
 
     let res: Response;
     try {
       res = await fetch(url, {
         method: 'GET',
-        headers: {
-          'x-api-key': apiKey,
-          Accept: 'application/json',
-        },
+        headers,
         signal: AbortSignal.timeout(15_000),
       });
     } catch (err) {
@@ -52,7 +54,12 @@ export class GstLookupService {
       throw new BadGatewayException(detail || 'GST lookup failed');
     }
 
-    if (body && typeof body === 'object' && (body as { success?: unknown }).success === false) {
+    // gstinapi uses `success:false`; gstincheck replies HTTP 200 with `flag:false`.
+    if (
+      body &&
+      typeof body === 'object' &&
+      ((body as { success?: unknown }).success === false || (body as { flag?: unknown }).flag === false)
+    ) {
       throw new NotFoundException(extractProviderMessage(body) || 'GSTIN not found');
     }
 

@@ -19,6 +19,11 @@ import { applyAdjustmentToBillPayload } from './adjustment-bill-payload.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { billRateChanges, type CatalogPrice } from '../audit-logs/bill-rate-audit.util';
 import { ProductsService } from '../products/products.service';
+import { DocumentNumberConfigService } from '../document-numbers/document-number-config.service';
+import {
+  DEFAULT_BILL_NUMBER_PATTERN,
+  billNumberMatches,
+} from '../document-numbers/bill-number-pattern';
 
 export type StoreSyncEventMeta = {
   eventId: string;
@@ -46,6 +51,7 @@ export class StoreSalesSyncService {
     private readonly storeSalesInventoryService: StoreSalesInventoryService,
     private readonly productsService: ProductsService,
     private readonly auditLogs: AuditLogsService,
+    private readonly documentNumberConfig: DocumentNumberConfigService,
   ) {}
 
   private requireString(payload: Record<string, unknown>, key: string): string {
@@ -77,6 +83,7 @@ export class StoreSalesSyncService {
     const invoiceNo =
       this.optionalString(payload, 'billNo') ?? this.optionalString(payload, 'invoiceNo');
     if (!invoiceNo) throw new BadRequestException('billNo or invoiceNo is required');
+    await this.assertBillNumber(invoiceNo);
 
     const duplicate = await this.invoiceModel.findOne({ storeId: meta.storeId, invoiceNo }).lean();
     if (duplicate) {
@@ -108,6 +115,18 @@ export class StoreSalesSyncService {
         );
       }
       throw err;
+    }
+  }
+
+  private async assertBillNumber(billNo: string): Promise<void> {
+    const config = await this.documentNumberConfig.getByKey('bill_no');
+    const pattern = config.pattern || DEFAULT_BILL_NUMBER_PATTERN;
+    const prefix = config.prefix ?? '';
+    const padLength = config.padLength ?? 4;
+    if (!billNumberMatches(pattern, prefix, padLength, billNo)) {
+      throw new BadRequestException(
+        `Bill number '${billNo}' does not match the configured pattern '${pattern}'`,
+      );
     }
   }
 

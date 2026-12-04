@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
+import { DocumentNumbersModule } from '../document-numbers/document-numbers.module';
 import { InventoryModule } from '../inventory/inventory.module';
 import { ProductsModule } from '../products/products.module';
 import { InventoryLedgerEntry, InventoryLedgerSchema } from '../inventory/schemas/inventory-ledger.schema';
@@ -22,6 +23,7 @@ import { StoreSalesSyncService } from './store-sales-sync.service';
 @Module({
   imports: [
     AuditLogsModule,
+    DocumentNumbersModule,
     ProductsModule,
     InventoryModule,
     MongooseModule.forFeature([

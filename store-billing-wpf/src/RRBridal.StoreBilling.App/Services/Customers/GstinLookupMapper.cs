@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace RRBridal.StoreBilling.App.Services.Customers;
@@ -24,6 +25,9 @@ public sealed class GstinLookupDetails
     public string FullAddress { get; init; } = "";
     public string City { get; init; } = "";
     public string State { get; init; } = "";
+
+    /// <summary>Two-digit GST state code (first digits of the GSTIN).</summary>
+    public string StateCode { get; init; } = "";
     public string Pincode { get; init; } = "";
 }
 
@@ -81,9 +85,23 @@ public static class GstinLookupMapper
         dest.Street = FillOrKeep(dest.Street, source.Street, overwriteAddress);
         dest.FullAddress = FillOrKeep(dest.FullAddress, source.FullAddress, overwriteAddress);
         dest.City = FillOrKeep(dest.City, source.City, overwriteAddress);
-        dest.State = FillOrKeep(dest.State, source.State, overwriteAddress);
+        // The GSTIN's own state decides CGST+SGST vs IGST, so it always replaces the form state
+        // (which usually holds the store default until a GSTIN is validated).
+        dest.State = FillOrKeep(dest.State, ResolveState(source), overwrite: true);
         dest.Pincode = FillOrKeep(dest.Pincode, source.Pincode, overwriteAddress);
         return dest;
+    }
+
+    /// <summary>State name from the taxpayer record, falling back to the GST state code.</summary>
+    public static string ResolveState(GstinLookupDetails details)
+    {
+        var fromName = IndianStates.Canonical(details.State);
+        if (fromName.Length > 0 && !(fromName.Length <= 2 && fromName.All(char.IsAsciiDigit)))
+            return fromName;
+
+        var code = !string.IsNullOrWhiteSpace(details.StateCode) ? details.StateCode : details.Gstin;
+        var fromCode = IndianStates.FromGstCode(code);
+        return fromCode.Length > 0 ? fromCode : fromName;
     }
 
     public static string StatusMessage(GstinLookupDetails details)

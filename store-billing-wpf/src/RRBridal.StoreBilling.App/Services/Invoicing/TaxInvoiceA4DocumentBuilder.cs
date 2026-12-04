@@ -38,8 +38,26 @@ public static class TaxInvoiceA4DocumentBuilder
         };
 
         var activeLines = InvoiceLinePagination.ActiveLines(input);
-        var lastPageMax = Math.Min(linesPerPage, TaxInvoiceA4Layout.LastPageLinesPerPage);
-        var chunks = InvoiceLinePagination.ChunkLinesFillThenFooterPage(activeLines, linesPerPage, lastPageMax);
+        // Pages fill by real available height (not a fixed line count): totals follow the last item on the
+        // same page when they fit, otherwise the bill continues on the next A4 page automatically.
+        var availableHeight = pageHeight - margin * 2;
+        var chunks = PlanPages(input, activeLines, contentWidth, availableHeight);
+        var scale = 1.0;
+        if (chunks.Count > 1)
+        {
+            // Bill only slightly over one page: shrink the layout a little so it stays on a single A4 page
+            // instead of leaving page 1 half empty and pushing totals to page 2.
+            foreach (var s in InvoicePageFit.ShrinkSteps)
+            {
+                var fitted = PlanPages(input, activeLines, contentWidth / s, availableHeight / s);
+                if (fitted.Count == 1)
+                {
+                    chunks = fitted;
+                    scale = s;
+                    break;
+                }
+            }
+        }
 
         for (var pageIndex = 0; pageIndex < chunks.Count; pageIndex++)
         {
@@ -48,7 +66,7 @@ public static class TaxInvoiceA4DocumentBuilder
             var showHeader = pageIndex == 0;
             var pageVisual = BuildPageVisual(
                 input, contentWidth, pageWidth, pageHeight, margin,
-                chunks[pageIndex], isLastPage, hasMoreLinePages, showHeader);
+                chunks[pageIndex], isLastPage, hasMoreLinePages, showHeader, scale);
 
             if (pageIndex == 0)
                 doc.Blocks.Add(new BlockUIContainer(pageVisual));
@@ -72,7 +90,8 @@ public static class TaxInvoiceA4DocumentBuilder
         IReadOnlyList<InvoiceLineSnap> pageLines,
         bool isLastPage,
         bool hasMoreLinePages,
-        bool showHeader)
+        bool showHeader,
+        double scale = 1.0)
     {
         var bodyPt = TaxInvoiceA4Layout.BodyPt;
         var smallPt = TaxInvoiceA4Layout.SmallPt;
@@ -84,11 +103,15 @@ public static class TaxInvoiceA4DocumentBuilder
             Background = Brushes.White,
         };
 
+        // With scale < 1 the page is laid out on a larger virtual canvas and shrunk to fit by a Viewbox.
+        var physicalWidth = contentWidth;
+        var physicalHeight = pageHeight - margin * 2;
+        contentWidth /= scale;
         var content = new Grid
         {
-            Margin = new Thickness(margin),
+            Margin = scale < 1.0 ? new Thickness(0) : new Thickness(margin),
             Width = contentWidth,
-            Height = pageHeight - margin * 2,
+            Height = physicalHeight / scale,
         };
 
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // title
@@ -106,7 +129,23 @@ public static class TaxInvoiceA4DocumentBuilder
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // declaration/bank/sig
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // footer note
         }
-        root.Children.Add(content);
+        if (scale < 1.0)
+        {
+            root.Children.Add(new Viewbox
+            {
+                Width = physicalWidth,
+                Height = physicalHeight,
+                Margin = new Thickness(margin),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Stretch = Stretch.Uniform,
+                Child = content,
+            });
+        }
+        else
+        {
+            root.Children.Add(content);
+        }
 
         var row = 0;
         var title = BuildTitleRow(contentWidth, bodyPt, showHeader, input.BillNo);
@@ -126,39 +165,98 @@ public static class TaxInvoiceA4DocumentBuilder
 
         if (isLastPage)
         {
-            var taxTotals = TaxInvoiceA4GstBreakdown.ComputeTotals(input);
-            var footerPt = TaxInvoiceA4Layout.FooterBodyPt;
-            var footerSmallPt = TaxInvoiceA4Layout.FooterSmallPt;
-
-            var totalsBlock = BuildTotalsBlock(input, taxTotals, contentWidth);
-            Grid.SetRow(totalsBlock, footerStartRow);
-            content.Children.Add(totalsBlock);
-
-            var amountInWords = BuildAmountInWords(input, contentWidth, footerPt);
-            Grid.SetRow(amountInWords, footerStartRow + 1);
-            content.Children.Add(amountInWords);
-
-            var gstSplit = BuildGstSplitTable(input, contentWidth, footerPt, footerSmallPt);
-            Grid.SetRow(gstSplit, footerStartRow + 2);
-            content.Children.Add(gstSplit);
-
-            var taxWords = BuildTaxAmountInWords(taxTotals.TotalTax, contentWidth, footerPt);
-            Grid.SetRow(taxWords, footerStartRow + 3);
-            content.Children.Add(taxWords);
-
-            var declaration = BuildDeclarationFooter(input, contentWidth, footerPt, footerSmallPt);
-            Grid.SetRow(declaration, footerStartRow + 4);
-            content.Children.Add(declaration);
-
-            var footerNote = SectionBorder(
-                BuildFooterNote(input, footerPt, footerSmallPt),
-                new Thickness(1, 0, 1, 1),
-                FooterSectionPadding());
-            Grid.SetRow(footerNote, footerStartRow + 5);
-            content.Children.Add(footerNote);
+            var footer = BuildFooterElements(input, contentWidth);
+            for (var i = 0; i < footer.Count; i++)
+            {
+                Grid.SetRow(footer[i], footerStartRow + i);
+                content.Children.Add(footer[i]);
+            }
         }
 
         return root;
+    }
+
+    /// <summary>Totals, amount in words, GST split, tax words, declaration and footer note (6 stacked blocks).</summary>
+    private static IReadOnlyList<UIElement> BuildFooterElements(ThermalInvoiceInput input, double contentWidth)
+    {
+        var taxTotals = TaxInvoiceA4GstBreakdown.ComputeTotals(input);
+        var footerPt = TaxInvoiceA4Layout.FooterBodyPt;
+        var footerSmallPt = TaxInvoiceA4Layout.FooterSmallPt;
+
+        return new List<UIElement>
+        {
+            BuildTotalsBlock(input, taxTotals, contentWidth),
+            BuildAmountInWords(input, contentWidth, footerPt),
+            BuildGstSplitTable(input, contentWidth, footerPt, footerSmallPt),
+            BuildTaxAmountInWords(taxTotals.TotalTax, contentWidth, footerPt),
+            BuildDeclarationFooter(input, contentWidth, footerPt, footerSmallPt),
+            SectionBorder(
+                BuildFooterNote(input, footerPt, footerSmallPt),
+                new Thickness(1, 0, 1, 1),
+                FooterSectionPadding()),
+        };
+    }
+
+    private static double MeasureHeight(UIElement element, double width)
+    {
+        element.Measure(new Size(width, double.PositiveInfinity));
+        return element.DesiredSize.Height;
+    }
+
+    /// <summary>Height of one item row: at least the standard row height, taller when the description wraps.</summary>
+    private static double MeasureLineRowHeight(InvoiceLineSnap line, double[] colWidths, double rowH, Thickness cellPadding)
+    {
+        var text = TaxInvoiceA4Visuals.Text(
+            line.Description ?? "",
+            TaxInvoiceA4Layout.TableRowPt,
+            FontWeights.Normal,
+            TextAlignment.Left,
+            wrap: true);
+        var textWidth = Math.Max(1, colWidths[1] - cellPadding.Left - cellPadding.Right - 1);
+        text.Measure(new Size(textWidth, double.PositiveInfinity));
+        return Math.Max(rowH, text.DesiredSize.Height + cellPadding.Top + cellPadding.Bottom);
+    }
+
+    /// <summary>
+    /// Splits the items over A4 pages by measured height: header + meta on page 1, title only on later pages,
+    /// each row as tall as its wrapped description. The totals footer stays under the last item when it fits,
+    /// otherwise it goes to a final page.
+    /// </summary>
+    internal static List<IReadOnlyList<InvoiceLineSnap>> PlanPages(
+        ThermalInvoiceInput input, IReadOnlyList<InvoiceLineSnap> lines, double contentWidth, double availableHeight)
+    {
+        if (lines.Count == 0)
+            return new List<IReadOnlyList<InvoiceLineSnap>> { Array.Empty<InvoiceLineSnap>() };
+
+        const double safety = 8;
+        var contentHeight = availableHeight - safety;
+        var rowH = InvoiceImageScaling.MmToPx(TaxInvoiceA4Layout.TableRowHeightMm);
+        var padH = InvoiceImageScaling.MmToPx(TaxInvoiceA4Layout.TableCellPaddingHorizontalMm);
+        var padV = InvoiceImageScaling.MmToPx(TaxInvoiceA4Layout.TableCellPaddingVerticalMm);
+        var cellPadding = new Thickness(padH, padV, padH, padV);
+        var colWidths = TaxInvoiceA4Layout.ComputeColumnWidths(contentWidth);
+
+        var titleFirst = MeasureHeight(BuildTitleRow(contentWidth, TaxInvoiceA4Layout.BodyPt, true, input.BillNo), contentWidth);
+        var titleNext = MeasureHeight(BuildTitleRow(contentWidth, TaxInvoiceA4Layout.BodyPt, false, input.BillNo), contentWidth);
+        var meta = MeasureHeight(
+            BuildMetaSection(input, contentWidth, TaxInvoiceA4Layout.BodyPt, TaxInvoiceA4Layout.SmallPt), contentWidth);
+        var footerH = BuildFooterElements(input, contentWidth).Sum(e => MeasureHeight(e, contentWidth));
+
+        // Column header row + the spacer / "Continued..." row under the items.
+        var chrome = rowH * 2;
+        var heights = lines.Select(l => MeasureLineRowHeight(l, colWidths, rowH, cellPadding)).ToList();
+        var plan = CreditA4Pagination.PlanRows(
+            heights,
+            contentHeight - titleFirst - meta - chrome,
+            contentHeight - titleNext - chrome,
+            footerH);
+
+        var chunks = new List<IReadOnlyList<InvoiceLineSnap>>();
+        foreach (var (start, count) in plan.Pages)
+            chunks.Add(lines.Skip(start).Take(count).ToList());
+        if (plan.FooterOnOwnPage)
+            chunks.Add(Array.Empty<InvoiceLineSnap>());
+        return chunks;
     }
 
     private static UIElement BuildTitleRow(double contentWidth, double bodyPt, bool showHeader, string? billNo)
@@ -295,7 +393,7 @@ public static class TaxInvoiceA4DocumentBuilder
         var metaRowsData = new (string LeftLabel, string LeftValue, string RightLabel, string RightValue)[]
         {
             ("Invoice No.", input.BillNo, "Dated", input.BillDate),
-            ("Delivery Note", "", "Mode/Terms of Payment", ""),
+            ("Delivery Note", "", "Mode/Terms of Payment", input.Payments?.FormatSplitLine() ?? ""),
             ("Reference No. & Date.", "", "Other References", ""),
             ("Buyer's Order No.", "", "Dated", ""),
             ("Dispatch Doc No.", "", "Delivery Note Date", ""),
@@ -348,17 +446,15 @@ public static class TaxInvoiceA4DocumentBuilder
     {
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         stack.Children.Add(TaxInvoiceA4Visuals.Text(label, bodyPt, FontWeights.Bold, verticalAlign: VerticalAlignment.Top));
-        stack.Children.Add(TaxInvoiceA4Visuals.Text(input.CustomerName?.Trim() ?? "", bodyPt, verticalAlign: VerticalAlignment.Top));
-
-        var buyerPhone = input.CustomerPhone?.Trim() ?? "";
-        if (buyerPhone.Length > 0)
-            stack.Children.Add(TaxInvoiceA4Visuals.Text($"Phone: {buyerPhone}", smallPt, verticalAlign: VerticalAlignment.Top));
-
-        var buyerGstin = (input.CustomerGstin ?? "").Trim();
-        stack.Children.Add(TaxInvoiceA4Visuals.Text(
-            string.IsNullOrEmpty(buyerGstin) ? "GSTIN/UIN:" : $"GSTIN/UIN: {buyerGstin}",
-            smallPt,
-            verticalAlign: VerticalAlignment.Top));
+        var party = InvoicePartyLines.From(input);
+        stack.Children.Add(TaxInvoiceA4Visuals.Text(party.Name, bodyPt, FontWeights.Bold, verticalAlign: VerticalAlignment.Top));
+        foreach (var line in party.AddressLines)
+            stack.Children.Add(TaxInvoiceA4Visuals.Text(line, smallPt, verticalAlign: VerticalAlignment.Top));
+        if (party.Phone.Length > 0)
+            stack.Children.Add(TaxInvoiceA4Visuals.Text(party.Phone, smallPt, verticalAlign: VerticalAlignment.Top));
+        stack.Children.Add(TaxInvoiceA4Visuals.Text(party.GstinLine, smallPt, verticalAlign: VerticalAlignment.Top));
+        if (party.StateLine.Length > 0)
+            stack.Children.Add(TaxInvoiceA4Visuals.Text(party.StateLine, smallPt, verticalAlign: VerticalAlignment.Top));
 
         return TaxInvoiceA4Visuals.MetaBlockCell(stack, sectionPad, drawBottomBorder);
     }
@@ -390,8 +486,9 @@ public static class TaxInvoiceA4DocumentBuilder
             table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(colWidths[c]) });
 
         table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rowH) });
+        // Item rows grow with wrapped descriptions (never shorter than the standard row height).
         for (var i = 0; i < pageLines.Count; i++)
-            table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rowH) });
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = rowH });
         table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         var headers = new[] { "SI No.", "Description of Goods", "HSN/SAC", "Quantity", "MRP", "Rate", "per", "Amount" };
@@ -540,6 +637,11 @@ public static class TaxInvoiceA4DocumentBuilder
             $"Amount Chargeable (in words): {IndianAmountInWords.ForRupee(input.Payable)}",
             bodyPt,
             FontWeights.SemiBold));
+
+        var paymentLine = input.Payments?.FormatSplitLine() ?? "";
+        if (paymentLine.Length > 0)
+            stack.Children.Add(TaxInvoiceA4Visuals.Text($"Payment: {paymentLine}", bodyPt, FontWeights.SemiBold));
+
         return SectionBorder(stack, new Thickness(1, 0, 1, 1), FooterSectionPadding());
     }
 

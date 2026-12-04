@@ -13,6 +13,7 @@ import { StorePaymentReceipt, StorePaymentReceiptSchema } from '../store-sales/s
 import { StoreGatewayPayment, StoreGatewayPaymentSchema } from '../store-sales/schemas/store-gateway-payment.schema';
 import { StoreQuotation, StoreQuotationSchema } from '../store-sales/schemas/store-quotation.schema';
 import { StoreSaleReturn, StoreSaleReturnSchema } from '../store-sales/schemas/store-sale-return.schema';
+import { DocumentNumbersModule } from '../document-numbers/document-numbers.module';
 import { StoresModule } from '../stores/stores.module';
 import { SyncModule } from '../sync/sync.module';
 import { PromotionSchemesModule } from '../promotion-schemes/promotion-schemes.module';
@@ -31,6 +32,7 @@ import { StorePosService } from './store-pos.service';
     ProductsModule,
     InventoryModule,
     StoresModule,
+    DocumentNumbersModule,
     PromotionSchemesModule,
     StockTransfersModule,
     OutboundDispatchesModule,

@@ -176,6 +176,7 @@ public sealed class PosBillingSettingsStore
             _current.CardChargePercent = central.CardChargePercent;
             _current.CardChargeFlatAmount = central.CardChargeFlatAmount;
             _current.EnableGstinLookup = central.EnableGstinLookup;
+            _current.DefaultStateName = central.DefaultStateName ?? "";
             _current.ScreenAccess = central.ScreenAccess ?? CounterScreenAccessSettings.CreateDefaults();
             ApplyEnvOnlineModeOverrideUnlocked();
             if (keepOnline.HasValue)

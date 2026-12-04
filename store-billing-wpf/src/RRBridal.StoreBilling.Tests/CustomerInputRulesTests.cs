@@ -49,4 +49,13 @@ public class CustomerInputRulesTests
     [InlineData("040x", false)]
     public void Telephone(string text, bool ok) =>
         Assert.Equal(ok, CustomerInputRules.IsAcceptableTelephone(text));
+
+    [Theory]
+    [InlineData("1234 5678 9012", "aadhaar", true)]
+    [InlineData("1234567890123", "aadhaar", false)]
+    [InlineData("ABCDE1234F", "pan", true)]
+    [InlineData("111111111", "pan", false)]
+    [InlineData("ABCDE@1234", "pan", false)]
+    public void Kyc(string text, string type, bool ok) =>
+        Assert.Equal(ok, CustomerInputRules.IsAcceptableKyc(text, type));
 }

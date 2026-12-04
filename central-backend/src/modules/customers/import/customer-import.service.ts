@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import * as XLSX from 'xlsx';
 import { CreateCustomerDto } from '../dto/create-customer.dto';
+import { resolveCompliance } from '../customer-compliance.util';
 import { CustomersService } from '../customers.service';
 import {
   CUSTOMER_IMPORT_EXAMPLE_ROW,
@@ -146,12 +147,26 @@ export class CustomerImportService {
     if (row.phone) dto.phone = row.phone;
     if (row.email) dto.email = row.email.trim();
     if (row.gstin) dto.gstin = row.gstin;
+    if (row.customerType) dto.customerType = row.customerType;
+    if (row.kycType) dto.kycType = row.kycType;
+    if (row.kycNumber) dto.kycNumber = row.kycNumber;
     if (row.addressLine1) dto.addressLine1 = row.addressLine1;
     if (row.addressLine2) dto.addressLine2 = row.addressLine2;
     if (row.city) dto.city = row.city;
     if (row.state) dto.state = row.state;
     if (row.pincode) dto.pincode = row.pincode;
     if (row.isActive !== undefined) dto.isActive = row.isActive;
+
+    // Fail the row early (also on dry run) when GSTIN / customer type / KYC are inconsistent.
+    // Imports cannot confirm a GSTIN with the GST lookup, so gstinValidated is never set here.
+    if (dto.gstin || dto.customerType || dto.kycNumber) {
+      resolveCompliance({
+        customerType: dto.customerType,
+        gstin: dto.gstin,
+        kycType: dto.kycType,
+        kycNumber: dto.kycNumber,
+      });
+    }
 
     return dto;
   }

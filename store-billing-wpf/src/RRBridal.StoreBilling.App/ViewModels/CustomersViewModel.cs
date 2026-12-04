@@ -60,6 +60,10 @@ public partial class CustomersViewModel : ObservableObject
 
     private string _lastLookedUpGstin = "";
 
+    public CustomerComplianceModel Compliance { get; } = new();
+
+    public IReadOnlyList<string> IndianStateOptions => IndianStates.Names;
+
     public bool ShowDetailForm => IsNewCustomer || SelectedCustomer != null;
     public bool ShowDetailPlaceholder => !ShowDetailForm;
 
@@ -115,6 +119,29 @@ public partial class CustomersViewModel : ObservableObject
         _billing = billing;
         _navigateToBilling = navigateToBilling;
         _services.PosBillingSettings.Changed += OnPosBillingSettingsChanged;
+        Compliance.PropertyChanged += OnCompliancePropertyChanged;
+    }
+
+    private void OnCompliancePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(CustomerComplianceModel.CustomerType)
+            or nameof(CustomerComplianceModel.IsRegistered)
+            or nameof(CustomerComplianceModel.IsUnregistered))
+        {
+            if (Compliance.IsUnregistered && !string.IsNullOrWhiteSpace(Gstin))
+            {
+                Gstin = "";
+                GstinLookupStatus = "";
+                _lastLookedUpGstin = "";
+            }
+
+            RefreshGstinLookupUi();
+            OnPropertyChanged(nameof(ShowRegisteredFields));
+            OnPropertyChanged(nameof(ShowUnregisteredFields));
+        }
+
+        if (!_loadingDetail)
+            _detailEditVersion++;
     }
 
     private void OnPosBillingSettingsChanged()
@@ -132,7 +159,10 @@ public partial class CustomersViewModel : ObservableObject
         SearchGstinCommand.NotifyCanExecuteChanged();
     }
 
-    public bool ShowGstinLookup => _services.GstinLookup.IsEnabled && !IsDetailReadOnly;
+    public bool ShowRegisteredFields => Compliance.IsRegistered;
+    public bool ShowUnregisteredFields => Compliance.IsUnregistered;
+    public bool ShowGstinLookup =>
+        Compliance.IsRegistered && _services.GstinLookup.IsEnabled && !IsDetailReadOnly;
 
     partial void OnIsDetailReadOnlyChanged(bool value)
     {
@@ -141,6 +171,8 @@ public partial class CustomersViewModel : ObservableObject
     }
 
     partial void OnIsGstinLookupBusyChanged(bool value) => SearchGstinCommand.NotifyCanExecuteChanged();
+
+    partial void OnGstinChanged(string value) => Compliance.OnGstinEdited(value);
 
     private bool CanSearchGstin() => ShowGstinLookup && !IsGstinLookupBusy;
 
@@ -179,6 +211,8 @@ public partial class CustomersViewModel : ObservableObject
             ApplyGstinLookup(data, mode);
             _lastLookedUpGstin = GstinLookupMapper.Normalize(data.Gstin);
             Gstin = _lastLookedUpGstin;
+            Compliance.IsRegistered = true;
+            Compliance.MarkValidated(_lastLookedUpGstin);
             GstinLookupStatus = GstinLookupMapper.StatusMessage(data);
             StatusMessage = GstinLookupStatus;
         }
@@ -245,7 +279,13 @@ public partial class CustomersViewModel : ObservableObject
         DetailSourceLabel = "Register a new customer for billing and credit eligibility.";
         DetailPanelTitle = "New customer";
         StatusMessage = "Enter name and mobile, then save (F4). Customer code is assigned automatically.";
+        Compliance.Reset();
+        if (string.IsNullOrWhiteSpace(State))
+            State = _services.DefaultStateName;
         OnPropertyChanged(nameof(CustomerCodeHint));
+        OnPropertyChanged(nameof(ShowRegisteredFields));
+        OnPropertyChanged(nameof(ShowUnregisteredFields));
+        RefreshGstinLookupUi();
     }
 
     private void NotifyDetailVisibility()
@@ -457,6 +497,10 @@ public partial class CustomersViewModel : ObservableObject
         Pincode = "";
         State = "";
         Landmark = "";
+        Compliance.Reset();
+        OnPropertyChanged(nameof(ShowRegisteredFields));
+        OnPropertyChanged(nameof(ShowUnregisteredFields));
+        RefreshGstinLookupUi();
     }
 
     private void LoadDetailFromCentralMatch(CustomerMatch match)
@@ -478,6 +522,10 @@ public partial class CustomersViewModel : ObservableObject
         Landmark = "";
         IsCreditCustomer = match.IsCreditCustomer;
         SyncStatus = "central";
+        Compliance.Load(match.CustomerType, match.Gstin, match.GstinValidated, match.KycType, match.KycNumber);
+        OnPropertyChanged(nameof(ShowRegisteredFields));
+        OnPropertyChanged(nameof(ShowUnregisteredFields));
+        RefreshGstinLookupUi();
     }
 
     private void SplitPhoneIntoFields(string? phoneCombined)
@@ -525,6 +573,15 @@ public partial class CustomersViewModel : ObservableObject
         Landmark = doc.GetValue("landmark", "").AsString;
         IsCreditCustomer = doc.Contains("isCreditCustomer") && doc["isCreditCustomer"].ToBoolean();
         SyncStatus = doc.GetValue("centralSyncStatus", "").AsString;
+        Compliance.Load(
+            doc.GetValue("customerType", "").AsString,
+            Gstin,
+            doc.Contains("gstinValidated") && doc["gstinValidated"].ToBoolean(),
+            doc.GetValue("kycType", "").AsString,
+            doc.GetValue("kycNumber", "").AsString);
+        OnPropertyChanged(nameof(ShowRegisteredFields));
+        OnPropertyChanged(nameof(ShowUnregisteredFields));
+        RefreshGstinLookupUi();
     }
 
     [RelayCommand]
@@ -548,6 +605,13 @@ public partial class CustomersViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(Email) && !IsValidEmail(Email))
         {
             AppDialog.Show("Email address does not look valid.", "Customers", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var complianceError = Compliance.Validate(Gstin);
+        if (complianceError != null)
+        {
+            AppDialog.Show(complianceError, "Customers", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -642,6 +706,8 @@ public partial class CustomersViewModel : ObservableObject
             CentralSyncStatus = SyncStatus,
             CustomerName = CustomerName,
             CustomerPhone = string.IsNullOrWhiteSpace(Mobile) ? Telephone : Mobile,
+            Gstin = Compliance.IsRegistered ? Gstin : "",
+            State = State,
             DoorNo = DoorNo,
             Street = Street,
             FullAddress = FullAddress,
@@ -667,6 +733,10 @@ public partial class CustomersViewModel : ObservableObject
         State = State,
         Landmark = Landmark,
         IsCreditCustomer = IsCreditCustomer,
+        CustomerType = Compliance.CustomerType,
+        GstinValidated = Compliance.GstinValidated,
+        KycType = Compliance.KycType,
+        KycNumber = Compliance.KycNumber,
     };
 
     [RelayCommand]
@@ -760,7 +830,11 @@ public partial class CustomersViewModel : ObservableObject
         SyncStatus = "";
         GstinLookupStatus = "";
         _lastLookedUpGstin = "";
+        Compliance.Reset();
         OnPropertyChanged(nameof(CustomerCodeHint));
+        OnPropertyChanged(nameof(ShowRegisteredFields));
+        OnPropertyChanged(nameof(ShowUnregisteredFields));
+        RefreshGstinLookupUi();
     }
 
     partial void OnCustomerCodeChanged(string value) => OnPropertyChanged(nameof(CustomerCodeHint));

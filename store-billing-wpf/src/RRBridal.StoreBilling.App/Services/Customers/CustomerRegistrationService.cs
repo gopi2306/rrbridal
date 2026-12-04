@@ -55,7 +55,7 @@ public sealed class CustomerRegistrationService
             Name = p.CustomerName.Trim(),
             Phone = string.IsNullOrWhiteSpace(phoneCombined) ? null : phoneCombined,
             Email = string.IsNullOrWhiteSpace(p.Email) ? null : p.Email.Trim(),
-            Gstin = string.IsNullOrWhiteSpace(p.Gstin) ? null : p.Gstin.Trim(),
+            Gstin = p.EffectiveGstin.Length == 0 ? null : p.EffectiveGstin,
             AddressLine1 = string.IsNullOrWhiteSpace(addressLine1) ? null : addressLine1,
             AddressLine2 = string.IsNullOrWhiteSpace(addressLine2) ? null : addressLine2,
             City = string.IsNullOrWhiteSpace(p.City) ? null : p.City.Trim(),
@@ -63,6 +63,10 @@ public sealed class CustomerRegistrationService
             Pincode = string.IsNullOrWhiteSpace(p.Pincode) ? null : p.Pincode.Trim(),
             IsActive = true,
             IsCreditCustomer = p.IsCreditCustomer,
+            CustomerType = p.EffectiveCustomerType,
+            GstinValidated = p.EffectiveGstinValidated,
+            KycType = p.EffectiveKycNumber.Length == 0 ? null : p.EffectiveKycType,
+            KycNumber = p.EffectiveKycNumber.Length == 0 ? null : p.EffectiveKycNumber,
         };
 
         if (IsCentralOnline)
@@ -82,7 +86,8 @@ public sealed class CustomerRegistrationService
                 CentralSyncWarning = null,
                 CustomerName = p.CustomerName.Trim(),
                 CustomerPhone = phoneCombined,
-                Gstin = p.Gstin.Trim(),
+                Gstin = p.EffectiveGstin,
+                State = p.State.Trim(),
                 DoorNo = p.DoorNo.Trim(),
                 Street = p.Street.Trim(),
                 FullAddress = p.FullAddress.Trim(),
@@ -100,7 +105,11 @@ public sealed class CustomerRegistrationService
             { "mobile", p.Mobile.Trim() },
             { "phone", phoneCombined },
             { "email", p.Email.Trim() },
-            { "gstin", p.Gstin.Trim() },
+            { "gstin", p.EffectiveGstin },
+            { "customerType", p.EffectiveCustomerType },
+            { "gstinValidated", p.EffectiveGstinValidated },
+            { "kycType", p.EffectiveKycType },
+            { "kycNumber", p.EffectiveKycNumber },
             { "doorNo", p.DoorNo.Trim() },
             { "street", p.Street.Trim() },
             { "fullAddress", p.FullAddress.Trim() },
@@ -133,7 +142,8 @@ public sealed class CustomerRegistrationService
                 CentralSyncWarning = "Saved locally (Central mode is Offline).",
                 CustomerName = p.CustomerName.Trim(),
                 CustomerPhone = phoneCombined,
-                Gstin = p.Gstin.Trim(),
+                Gstin = p.EffectiveGstin,
+                State = p.State.Trim(),
                 DoorNo = p.DoorNo.Trim(),
                 Street = p.Street.Trim(),
                 FullAddress = p.FullAddress.Trim(),
@@ -194,7 +204,8 @@ public sealed class CustomerRegistrationService
             CentralSyncWarning = syncWarning,
             CustomerName = p.CustomerName.Trim(),
             CustomerPhone = phoneCombined,
-            Gstin = p.Gstin.Trim(),
+            Gstin = p.EffectiveGstin,
+            State = p.State.Trim(),
             DoorNo = p.DoorNo.Trim(),
             Street = p.Street.Trim(),
             FullAddress = p.FullAddress.Trim(),
@@ -206,15 +217,22 @@ public sealed class CustomerRegistrationService
     public Task<CustomerRegistrationResult> UpdateGstinFromMatchAsync(
         CustomerMatch customer,
         string gstin,
+        bool gstinValidated = false,
         CancellationToken ct = default)
     {
+        var newGstin = (gstin ?? "").Trim().ToUpperInvariant();
+        var sameGstin = string.Equals(newGstin, (customer.Gstin ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
         var payload = new CustomerRegistrationPayload
         {
             CustomerCode = customer.Code ?? "",
             CustomerName = customer.Name ?? "",
             Mobile = customer.Phone ?? "",
             Email = customer.Email ?? "",
-            Gstin = (gstin ?? "").Trim().ToUpperInvariant(),
+            Gstin = newGstin,
+            CustomerType = newGstin.Length > 0 ? CustomerKyc.Registered : CustomerKyc.Unregistered,
+            GstinValidated = gstinValidated || (sameGstin && customer.GstinValidated),
+            KycType = customer.KycType ?? "",
+            KycNumber = customer.KycNumber ?? "",
             DoorNo = customer.DoorNo ?? "",
             Street = customer.Street ?? "",
             FullAddress = customer.FullAddress ?? "",
@@ -265,7 +283,9 @@ public sealed class CustomerRegistrationService
             .Set("mobile", p.Mobile.Trim())
             .Set("phone", phoneCombined)
             .Set("email", p.Email.Trim())
-            .Set("gstin", p.Gstin.Trim())
+            .Set("gstin", p.EffectiveGstin)
+            .Set("customerType", p.EffectiveCustomerType)
+            .Set("gstinValidated", p.EffectiveGstinValidated)
             .Set("doorNo", p.DoorNo.Trim())
             .Set("street", p.Street.Trim())
             .Set("fullAddress", p.FullAddress.Trim())
@@ -276,6 +296,12 @@ public sealed class CustomerRegistrationService
             .Set("landmark", p.Landmark.Trim())
             .Set("isCreditCustomer", p.IsCreditCustomer)
             .Set("updatedAtUtc", now);
+        if (!p.KycIsMasked)
+        {
+            update = update
+                .Set("kycType", p.EffectiveKycType)
+                .Set("kycNumber", p.EffectiveKycNumber);
+        }
 
         await coll.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_id", oid), update, cancellationToken: ct);
 
@@ -295,13 +321,17 @@ public sealed class CustomerRegistrationService
                 Name = p.CustomerName.Trim(),
                 Phone = string.IsNullOrWhiteSpace(phoneCombined) ? null : phoneCombined,
                 Email = string.IsNullOrWhiteSpace(p.Email) ? null : p.Email.Trim(),
-                Gstin = string.IsNullOrWhiteSpace(p.Gstin) ? null : p.Gstin.Trim(),
+                Gstin = p.EffectiveGstin.Length == 0 ? null : p.EffectiveGstin,
                 AddressLine1 = string.IsNullOrWhiteSpace(addressLine1) ? null : addressLine1,
                 AddressLine2 = string.IsNullOrWhiteSpace(addressLine2) ? null : addressLine2,
                 City = string.IsNullOrWhiteSpace(p.City) ? null : p.City.Trim(),
                 State = string.IsNullOrWhiteSpace(p.State) ? null : p.State.Trim(),
                 Pincode = string.IsNullOrWhiteSpace(p.Pincode) ? null : p.Pincode.Trim(),
                 IsCreditCustomer = p.IsCreditCustomer,
+                CustomerType = p.EffectiveCustomerType,
+                GstinValidated = p.EffectiveGstinValidated,
+                KycType = p.KycIsMasked ? null : p.EffectiveKycType,
+                KycNumber = p.KycIsMasked ? null : p.EffectiveKycNumber,
             };
 
             try
@@ -369,7 +399,8 @@ public sealed class CustomerRegistrationService
             CentralSyncWarning = syncWarning,
             CustomerName = p.CustomerName.Trim(),
             CustomerPhone = phoneCombined,
-            Gstin = p.Gstin.Trim(),
+            Gstin = p.EffectiveGstin,
+            State = p.State.Trim(),
             DoorNo = p.DoorNo.Trim(),
             Street = p.Street.Trim(),
             FullAddress = p.FullAddress.Trim(),
@@ -398,13 +429,17 @@ public sealed class CustomerRegistrationService
             Name = p.CustomerName.Trim(),
             Phone = string.IsNullOrWhiteSpace(phoneCombined) ? null : phoneCombined,
             Email = string.IsNullOrWhiteSpace(p.Email) ? null : p.Email.Trim(),
-            Gstin = string.IsNullOrWhiteSpace(p.Gstin) ? null : p.Gstin.Trim(),
+            Gstin = p.EffectiveGstin.Length == 0 ? null : p.EffectiveGstin,
             AddressLine1 = string.IsNullOrWhiteSpace(addressLine1) ? null : addressLine1,
             AddressLine2 = string.IsNullOrWhiteSpace(addressLine2) ? null : addressLine2,
             City = string.IsNullOrWhiteSpace(p.City) ? null : p.City.Trim(),
             State = string.IsNullOrWhiteSpace(p.State) ? null : p.State.Trim(),
             Pincode = string.IsNullOrWhiteSpace(p.Pincode) ? null : p.Pincode.Trim(),
             IsCreditCustomer = p.IsCreditCustomer,
+            CustomerType = p.EffectiveCustomerType,
+            GstinValidated = p.EffectiveGstinValidated,
+            KycType = p.KycIsMasked ? null : p.EffectiveKycType,
+            KycNumber = p.KycIsMasked ? null : p.EffectiveKycNumber,
         };
 
         using var response = await _centralApi.PatchAsJsonAsync($"/api/customers/{centralId}", body, JsonCamel, ct);
@@ -422,7 +457,8 @@ public sealed class CustomerRegistrationService
             CentralSyncWarning = null,
             CustomerName = p.CustomerName.Trim(),
             CustomerPhone = phoneCombined,
-            Gstin = p.Gstin.Trim(),
+            Gstin = p.EffectiveGstin,
+            State = p.State.Trim(),
             DoorNo = p.DoorNo.Trim(),
             Street = p.Street.Trim(),
             FullAddress = p.FullAddress.Trim(),
@@ -444,6 +480,10 @@ public sealed class CustomerRegistrationService
         public string? Pincode { get; init; }
         public bool IsActive { get; init; }
         public bool IsCreditCustomer { get; init; }
+        public string? CustomerType { get; init; }
+        public bool GstinValidated { get; init; }
+        public string? KycType { get; init; }
+        public string? KycNumber { get; init; }
     }
 
     private sealed class CentralUpdateCustomerBody
@@ -458,6 +498,10 @@ public sealed class CustomerRegistrationService
         public string? State { get; init; }
         public string? Pincode { get; init; }
         public bool IsCreditCustomer { get; init; }
+        public string? CustomerType { get; init; }
+        public bool GstinValidated { get; init; }
+        public string? KycType { get; init; }
+        public string? KycNumber { get; init; }
     }
 
     private static string CombinePhone(string tel, string mobile)
@@ -589,4 +633,33 @@ public sealed class CustomerRegistrationPayload
     public string State { get; init; } = "";
     public string Landmark { get; init; } = "";
     public bool IsCreditCustomer { get; init; }
+
+    /// <summary><c>registered</c> or <c>unregistered</c>. Blank = derive from <see cref="Gstin"/>.</summary>
+    public string CustomerType { get; init; } = "";
+
+    /// <summary>True only when the GST lookup confirmed <see cref="Gstin"/>.</summary>
+    public bool GstinValidated { get; init; }
+
+    /// <summary><c>aadhaar</c> or <c>pan</c> (unregistered customers; optional).</summary>
+    public string KycType { get; init; } = "";
+
+    public string KycNumber { get; init; } = "";
+
+    public string EffectiveCustomerType => CustomerKyc.ResolveCustomerType(CustomerType, Gstin);
+
+    public bool IsRegistered => EffectiveCustomerType == CustomerKyc.Registered;
+
+    /// <summary>GSTIN to persist: upper-case, and empty for unregistered customers.</summary>
+    public string EffectiveGstin => IsRegistered ? Gstin.Trim().ToUpperInvariant() : "";
+
+    public bool EffectiveGstinValidated => GstinValidated && EffectiveGstin.Length > 0;
+
+    /// <summary>A masked number echoed back from a list (never overwrite the stored KYC with it).</summary>
+    public bool KycIsMasked => CustomerKyc.IsMasked(KycNumber);
+
+    public string EffectiveKycNumber => KycIsMasked ? "" : CustomerKyc.NormalizeNumber(KycNumber);
+
+    public string EffectiveKycType => KycIsMasked
+        ? ""
+        : CustomerKyc.ResolveKycType(KycType, EffectiveKycNumber);
 }

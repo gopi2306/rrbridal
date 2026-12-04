@@ -36,6 +36,10 @@ export class ReceiptPrintSettings {
   @Prop({ trim: true })
   creditPrintFormat?: string;
 
+  @ApiProperty({ required: false, example: 'Thermal', description: 'Thermal | A4 (credit notes)' })
+  @Prop({ trim: true })
+  creditNotePrintFormat?: string;
+
   @ApiProperty({ required: false, default: false })
   @Prop({ default: false })
   a4PrePrintedEnabled?: boolean;

@@ -342,7 +342,12 @@ public partial class BillingViewModel : ObservableObject
         }
         catch
         {
-            BillNo = $"{DateTime.Now:yyyyMMdd}-{_services.StoreContext.PosCounter}-0000";
+            var store = _services.StoreContext;
+            BillNo = BillNumberPattern.Format(
+                _services.BillNumberGenerator.CurrentConfig,
+                store.StoreId,
+                store.PosCounter.ToString(),
+                0);
         }
     }
 
@@ -1088,10 +1093,12 @@ public partial class BillingViewModel : ObservableObject
                 Name = result.CustomerName,
                 Phone = result.CustomerPhone,
                 Gstin = result.Gstin ?? "",
+                State = result.State ?? "",
                 DoorNo = result.DoorNo,
                 Street = result.Street,
                 FullAddress = result.FullAddress,
             };
+            ApplyInterStateFromCustomerState(result.State);
             CloseNameSuggestions();
         }
         finally
@@ -1117,6 +1124,7 @@ public partial class BillingViewModel : ObservableObject
             CustomerPhone = match.Phone;
             CustomerGstin = match.Gstin ?? "";
             _loadedCustomerGstin = CustomerGstin;
+            ApplyInterStateFromCustomerState(match.State);
             CloseNameSuggestions();
         }
         finally
@@ -1128,6 +1136,13 @@ public partial class BillingViewModel : ObservableObject
         _ = RefreshCustomerCreditAsync();
         NotifyPostBillCanExecute();
     }
+
+    /// <summary>
+    /// CGST+SGST when the customer state matches the store default; IGST otherwise.
+    /// Blank customer state is treated as same-state. The Inter-state checkbox remains a manual override afterward.
+    /// </summary>
+    private void ApplyInterStateFromCustomerState(string? customerState) =>
+        IsInterState = IndianStates.IsInterState(_services.DefaultStateName, customerState);
 
     /** Clears customer code, name, phone, and GSTIN from the bill (explicit reset only). */
     private void ClearCustomerProfile()
@@ -1464,7 +1479,8 @@ public partial class BillingViewModel : ObservableObject
             exactMatchCount,
             _services.GstinLookup,
             CustomerGstin,
-            _lastGstinLookup);
+            _lastGstinLookup,
+            _services.DefaultStateName);
 
     partial void OnCustomerCodeChanged(string value)
     {
@@ -2173,6 +2189,15 @@ public partial class BillingViewModel : ObservableObject
             return;
 
         await AssignBillNumberAsync();
+        if (!_services.BillNumberGenerator.Matches(BillNo))
+        {
+            AppDialog.Show(
+                "This bill number does not match the configured bill number pattern.",
+                "RR Bridal Billing",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
 
         PaymentOutcome paymentOutcome;
         if (OnlineCodOrder && totals.Payable > 0)
@@ -2297,6 +2322,8 @@ public partial class BillingViewModel : ObservableObject
                 { "customerName", CustomerName },
                 { "customerPhone", CustomerPhone },
                 { "customerGstin", CustomerGstin ?? "" },
+                { "customerAddress", ResolveCustomerAddress() },
+                { "customerState", ResolveCustomerState() },
                 { "doorNo", "" },
                 { "street", "" },
                 { "fullAddress", "" },
@@ -2696,6 +2723,8 @@ public partial class BillingViewModel : ObservableObject
             CustomerName = CustomerName ?? "",
             CustomerPhone = CustomerPhone ?? "",
             CustomerGstin = CustomerGstin ?? "",
+            CustomerAddress = ResolveCustomerAddress(),
+            CustomerState = ResolveCustomerState(),
             Lines = snaps,
             SubTotal = totals.SubTotal,
             OriginalTaxTotal = totals.OriginalTaxTotal,
@@ -2932,6 +2961,43 @@ public partial class BillingViewModel : ObservableObject
         return Salesman;
     }
 
+    /// <summary>Buyer address for the A4 tax invoice (from the selected customer, when one is loaded).</summary>
+    private string ResolveCustomerAddress()
+    {
+        var c = _loadedCustomer;
+        if (c == null)
+            return "";
+
+        var parts = new List<string>();
+        void Add(string? value)
+        {
+            var v = value?.Trim();
+            if (string.IsNullOrEmpty(v))
+                return;
+            // Skip pieces already contained in what we have (full address often includes city/pincode).
+            if (parts.Any(p => p.Contains(v, StringComparison.OrdinalIgnoreCase)))
+                return;
+            parts.Add(v);
+        }
+
+        if (!string.IsNullOrWhiteSpace(c.FullAddress))
+        {
+            Add(c.FullAddress);
+        }
+        else
+        {
+            Add(c.DoorNo);
+            Add(c.Street);
+        }
+
+        Add(c.Place);
+        Add(c.City);
+        Add(c.Pincode);
+        return string.Join(", ", parts);
+    }
+
+    private string ResolveCustomerState() => _loadedCustomer?.State?.Trim() ?? "";
+
     private BsonDocument BuildBillPayloadCore()
     {
         RecalculateTotals();
@@ -2948,6 +3014,8 @@ public partial class BillingViewModel : ObservableObject
             { "customerName", CustomerName },
             { "customerPhone", CustomerPhone },
             { "customerGstin", CustomerGstin ?? "" },
+            { "customerAddress", ResolveCustomerAddress() },
+            { "customerState", ResolveCustomerState() },
             { "doorNo", "" },
             { "street", "" },
             { "fullAddress", "" },

@@ -42,6 +42,60 @@ public static class InvoiceLinePagination
     /// then fills each prior page to <paramref name="pageMax"/> and keeps the footer
     /// on the last page (possibly a footer-only page when the prior page holds all items).
     /// </summary>
+    /// <summary>
+    /// Splits lines using row capacities that come from measured page space, so the totals footer sits
+    /// right under the last item whenever it fits, and only moves to another page when it truly does not.
+    /// </summary>
+    /// <param name="firstCap">Rows that fit on page 1 when no footer is placed there.</param>
+    /// <param name="firstCapWithFooter">Rows that fit on page 1 together with the footer.</param>
+    /// <param name="nextCap">Rows that fit on a continuation page without the footer.</param>
+    /// <param name="nextCapWithFooter">Rows that fit on a continuation page together with the footer.</param>
+    public static List<IReadOnlyList<InvoiceLineSnap>> ChunkByCapacity(
+        IReadOnlyList<InvoiceLineSnap> lines,
+        int firstCap,
+        int firstCapWithFooter,
+        int nextCap,
+        int nextCapWithFooter)
+    {
+        if (lines.Count == 0)
+            return new List<IReadOnlyList<InvoiceLineSnap>> { Array.Empty<InvoiceLineSnap>() };
+
+        // Never let a page hold zero rows, otherwise paging could not advance.
+        firstCap = Math.Max(1, firstCap);
+        nextCap = Math.Max(1, nextCap);
+        firstCapWithFooter = Math.Max(0, Math.Min(firstCapWithFooter, firstCap));
+        nextCapWithFooter = Math.Max(0, Math.Min(nextCapWithFooter, nextCap));
+
+        var chunks = new List<IReadOnlyList<InvoiceLineSnap>>();
+        var index = 0;
+        while (index < lines.Count)
+        {
+            var remaining = lines.Count - index;
+            var first = chunks.Count == 0;
+            var cap = first ? firstCap : nextCap;
+            var capWithFooter = first ? firstCapWithFooter : nextCapWithFooter;
+
+            if (remaining <= capWithFooter)
+            {
+                chunks.Add(lines.Skip(index).Take(remaining).ToList());
+                break;
+            }
+
+            if (remaining <= cap)
+            {
+                // Items fit, footer does not: footer goes on its own final page.
+                chunks.Add(lines.Skip(index).Take(remaining).ToList());
+                chunks.Add(Array.Empty<InvoiceLineSnap>());
+                break;
+            }
+
+            chunks.Add(lines.Skip(index).Take(cap).ToList());
+            index += cap;
+        }
+
+        return chunks;
+    }
+
     public static List<IReadOnlyList<InvoiceLineSnap>> ChunkLinesFillThenFooterPage(
         IReadOnlyList<InvoiceLineSnap> lines,
         int pageMax,

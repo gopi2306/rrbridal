@@ -223,30 +223,71 @@
                             <!-- Address -->
                             <TextBlock Text="Address &amp; tax" Style="{StaticResource TextSectionTitle}" Margin="0,0,0,10"/>
                             <StackPanel Margin="0,0,0,14">
-                                <TextBlock Text="GSTIN" Style="{StaticResource FormFieldLabel}"/>
-                                <Grid Margin="0,0,0,4">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
+                                <TextBlock Text="GST type" Style="{StaticResource FormFieldLabel}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10"
+                                            IsEnabled="{Binding IsDetailReadOnly, Converter={StaticResource InvertBool}}">
+                                    <RadioButton Content="Unregistered" GroupName="CustomersGstType" Margin="0,0,16,0"
+                                                 IsChecked="{Binding Compliance.IsUnregistered, Mode=TwoWay}"
+                                                 AutomationProperties.AutomationId="customers-gst-unregistered"
+                                                 AutomationProperties.Name="Unregistered"/>
+                                    <RadioButton Content="GST registered" GroupName="CustomersGstType"
+                                                 IsChecked="{Binding Compliance.IsRegistered, Mode=TwoWay}"
+                                                 AutomationProperties.AutomationId="customers-gst-registered"
+                                                 AutomationProperties.Name="GST registered"/>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding ShowRegisteredFields, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="GSTIN *" Style="{StaticResource FormFieldLabel}"/>
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Style="{StaticResource RoundedTextBox}"
+                                                 Text="{Binding Gstin, UpdateSourceTrigger=PropertyChanged}"
+                                                 IsReadOnly="{Binding IsDetailReadOnly}"
+                                                 MaxLength="15"
+                                                 CharacterCasing="Upper"
+                                                 ui:InputRestriction.Kind="Gstin"
+                                                 LostFocus="GstinBox_OnLostFocus"
+                                                 AutomationProperties.AutomationId="customers-gstin-input"
+                                                 AutomationProperties.Name="GSTIN"/>
+                                        <Button Grid.Column="1" Content="Validate GST" Style="{StaticResource OutlineButton}"
+                                                MinWidth="96" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                Command="{Binding SearchGstinCommand}"
+                                                Visibility="{Binding ShowGstinLookup, Converter={StaticResource BoolToVis}}"
+                                                AutomationProperties.AutomationId="customers-gstin-search-button"
+                                                AutomationProperties.Name="Validate GST"/>
+                                    </Grid>
+                                    <TextBlock Text="{Binding Compliance.ValidationBadge}" Style="{StaticResource TextCaption}"
+                                               Margin="0,0,0,2"/>
+                                    <TextBlock Text="{Binding GstinLookupStatus}" Style="{StaticResource TextCaption}"
+                                               TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding ShowUnregisteredFields, Converter={StaticResource BoolToVis}}"
+                                            Margin="0,0,0,10">
+                                    <TextBlock Text="KYC (optional)" Style="{StaticResource FormFieldLabel}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6"
+                                                IsEnabled="{Binding IsDetailReadOnly, Converter={StaticResource InvertBool}}">
+                                        <RadioButton Content="Aadhaar" GroupName="CustomersKycType" Margin="0,0,16,0"
+                                                     IsChecked="{Binding Compliance.IsKycAadhaar, Mode=TwoWay}"/>
+                                        <RadioButton Content="PAN" GroupName="CustomersKycType"
+                                                     IsChecked="{Binding Compliance.IsKycPan, Mode=TwoWay}"/>
+                                    </StackPanel>
                                     <TextBox Style="{StaticResource RoundedTextBox}"
-                                             Text="{Binding Gstin, UpdateSourceTrigger=PropertyChanged}"
+                                             Text="{Binding Compliance.KycNumber, UpdateSourceTrigger=PropertyChanged}"
                                              IsReadOnly="{Binding IsDetailReadOnly}"
-                                             MaxLength="15"
+                                             MaxLength="{Binding Compliance.KycMaxLength}"
                                              CharacterCasing="Upper"
-                                             ui:InputRestriction.Kind="Gstin"
-                                             LostFocus="GstinBox_OnLostFocus"
-                                             AutomationProperties.AutomationId="customers-gstin-input"
-                                             AutomationProperties.Name="GSTIN"/>
-                                    <Button Grid.Column="1" Content="Search GST" Style="{StaticResource OutlineButton}"
-                                            MinWidth="96" Margin="8,0,0,0" VerticalAlignment="Center"
-                                            Command="{Binding SearchGstinCommand}"
-                                            Visibility="{Binding ShowGstinLookup, Converter={StaticResource BoolToVis}}"
-                                            AutomationProperties.AutomationId="customers-gstin-search-button"
-                                            AutomationProperties.Name="Search GST"/>
-                                </Grid>
-                                <TextBlock Text="{Binding GstinLookupStatus}" Style="{StaticResource TextCaption}"
-                                           TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                             ui:InputRestriction.Kind="Kyc"
+                                             ui:InputRestriction.KycType="{Binding Compliance.KycType}"
+                                             AutomationProperties.AutomationId="customers-kyc-number"
+                                             AutomationProperties.Name="KYC number"/>
+                                    <TextBlock Text="{Binding Compliance.KycHint}" Style="{StaticResource TextCaption}"
+                                               Margin="0,4,0,0"/>
+                                </StackPanel>
+
                                 <TextBlock Text="Door / plot" Style="{StaticResource FormFieldLabel}"/>
                                 <TextBox Style="{StaticResource RoundedTextBox}" Text="{Binding DoorNo, UpdateSourceTrigger=PropertyChanged}"
                                          IsReadOnly="{Binding IsDetailReadOnly}" Margin="0,0,0,8"/>
@@ -274,8 +315,13 @@
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock Text="State" Style="{StaticResource FormFieldLabel}" Margin="0,10,0,4"/>
-                                <TextBox Style="{StaticResource RoundedTextBox}" Text="{Binding State, UpdateSourceTrigger=PropertyChanged}"
-                                         IsReadOnly="{Binding IsDetailReadOnly}"/>
+                                <ComboBox HorizontalAlignment="Stretch"
+                                          IsEditable="True"
+                                          IsEnabled="{Binding IsDetailReadOnly, Converter={StaticResource InvertBool}}"
+                                          ItemsSource="{Binding IndianStateOptions}"
+                                          Text="{Binding State, UpdateSourceTrigger=LostFocus}"
+                                          AutomationProperties.AutomationId="customers-state"
+                                          AutomationProperties.Name="State"/>
                             </StackPanel>
 
                             <Border BorderBrush="{StaticResource BrushBorder}" BorderThickness="0,1,0,0" Margin="0,0,0,14"/>

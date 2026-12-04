@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using RRBridal.StoreBilling.App.Services.Invoicing;
 using RRBridal.StoreBilling.App.Services.Products;
 
 namespace RRBridal.StoreBilling.App.Services.Api;
@@ -198,6 +199,24 @@ public sealed class CentralStorePosClient
             throw new InvalidOperationException("Central next-number response missing value.");
         return valueEl.GetString()
                ?? throw new InvalidOperationException("Central next-number returned empty value.");
+    }
+
+    public async Task<BillNumberConfig> GetBillNumberConfigAsync(CancellationToken ct = default)
+    {
+        using var res = await _http.GetAsync("/api/store-pos/document-number-config/bill_no", ct);
+        var raw = await res.Content.ReadAsStringAsync(ct);
+        if (!res.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Central bill number config failed ({(int)res.StatusCode}): {Truncate(raw, 300)}");
+
+        using var doc = JsonDocument.Parse(raw);
+        var root = doc.RootElement;
+        return new BillNumberConfig
+        {
+            Pattern = root.TryGetProperty("pattern", out var pattern) ? pattern.GetString() ?? BillNumberConfig.DefaultPattern : BillNumberConfig.DefaultPattern,
+            Prefix = root.TryGetProperty("prefix", out var prefix) ? prefix.GetString() ?? "" : "",
+            PadLength = root.TryGetProperty("padLength", out var pad) && pad.TryGetInt32(out var padValue) ? padValue : 4,
+            StartFrom = root.TryGetProperty("startFrom", out var start) && start.TryGetInt32(out var startValue) ? startValue : 1,
+        };
     }
 
     public async Task<JsonDocument> GetBillAsync(string billNo, CancellationToken ct = default)
