@@ -103,7 +103,7 @@ function ImagePreviewModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="admin-image-preview-title"
-        className="relative z-10 flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-ink/10 bg-surface shadow-elevated"
+        className="glass-strong relative z-10 flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-ink/8 px-5 py-4 sm:px-6">
           <div>
@@ -1014,7 +1014,7 @@ export function AdminContentPage() {
           <button
             type="submit"
             disabled={saving}
-            className="rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-canvas transition hover:bg-ink/90 disabled:opacity-60"
+            className="btn-gloss btn-gloss-dark rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
           >
             {saving ? 'Saving…' : 'Save content'}
           </button>

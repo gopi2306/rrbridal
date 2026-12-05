@@ -27,10 +27,10 @@ export const FormField = forwardRef<HTMLInputElement, FormFieldProps>(
           ref={ref}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${inputId}-error` : undefined}
-          className={`w-full rounded-lg border px-3 py-2 text-xs transition bg-white text-ink placeholder:text-ink-faint focus:outline-none ${
+          className={`w-full rounded-xl border px-3.5 py-2.5 text-xs transition bg-white/80 text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur placeholder:text-ink-faint focus:outline-none ${
             error
               ? 'border-red-400 focus:border-red-500 focus:ring-1 focus:ring-red-500/20 bg-red-50/20'
-              : 'border-ink/10 focus:border-brand focus:ring-1 focus:ring-brand'
+              : 'border-white/80 ring-1 ring-ink/10 focus:border-brand/40 focus:bg-white focus:ring-2 focus:ring-brand/30'
           } ${className}`}
           {...inputProps}
         />

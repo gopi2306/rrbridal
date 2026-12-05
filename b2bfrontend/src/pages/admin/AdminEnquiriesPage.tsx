@@ -342,7 +342,7 @@ export function AdminEnquiriesPage() {
       {/* Notes Modal */}
       {notesRow && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl border border-stone-200 p-6 space-y-4">
+          <div className="glass-strong w-full max-w-lg rounded-3xl p-6 space-y-4">
             <div className="flex items-start justify-between border-b border-stone-100 pb-3">
               <div>
                 <h3 className="font-accent text-xl font-bold text-stone-900">Enquiry Notes</h3>

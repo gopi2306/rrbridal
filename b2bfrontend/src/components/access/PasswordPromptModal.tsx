@@ -31,9 +31,9 @@ export function PasswordPromptModal() {
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-obsidian/50 p-4 sm:items-center">
-      <div className="w-full max-w-md rounded-3xl border border-ink/10 bg-surface p-6 shadow-elevated">
-        <h2 className="font-accent text-2xl font-semibold text-ink">Create your password</h2>
+    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-obsidian/45 p-4 backdrop-blur-sm sm:items-center">
+      <div className="glass-strong w-full max-w-md rounded-3xl p-6">
+        <h2 className="font-display text-2xl font-bold tracking-tight text-ink">Create your password</h2>
         <p className="mt-2 text-sm text-ink-muted">
           Set a password for easier sign-in next time with your mobile number.
         </p>

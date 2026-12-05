@@ -164,6 +164,24 @@ export function ProductPage() {
     window.setTimeout(() => setAdded(false), 2000)
   }
 
+  const trust = [
+    {
+      title: 'Factory direct',
+      desc: 'Surat & Hyderabad',
+      icon: 'M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6',
+    },
+    {
+      title: 'Quality checked',
+      desc: 'Graded before dispatch',
+      icon: 'M20 6 9 17l-5-5',
+    },
+    {
+      title: 'Bulk dispatch',
+      desc: 'Ships pan-India',
+      icon: 'M1 3h15v13H1zM16 8h4l3 3v5h-7zM5.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    },
+  ]
+
   return (
     <>
       <BreadcrumbBar
@@ -174,18 +192,36 @@ export function ProductPage() {
         ]}
       />
 
-      <section className="mx-auto max-w-7xl page-x py-8 pb-28 md:py-12 md:pb-12">
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:gap-12 lg:items-start">
+      <section className="mx-auto max-w-container-max px-margin-mobile pb-28 pt-6 md:px-margin-desktop md:pb-16 md:pt-10">
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-14 lg:items-start">
           <ProductGallery product={product} />
 
-          <div className="lg:sticky lg:top-[calc(var(--header-height)+1rem)]">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-brand">
-              {product.category.name}
-            </p>
-            <h1 className="mt-3 font-display text-2xl font-semibold leading-tight text-ink sm:text-3xl md:text-4xl">
+          <div className="lg:sticky lg:top-[calc(var(--header-height)+1.5rem)]">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to={`/${categoryId}`}
+                className="label-caps rounded-full bg-surface-high px-3.5 py-2 text-[10px] text-ink-muted transition-colors hover:bg-ink hover:text-white"
+              >
+                {product.category.name}
+              </Link>
+              <span
+                className={`label-caps inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[10px] ${
+                  available ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${available ? 'bg-emerald-500' : 'bg-red-500'}`}
+                  aria-hidden
+                />
+                {available ? 'In stock' : 'Unavailable'}
+              </span>
+            </div>
+
+            <h1 className="mt-4 font-display text-3xl font-semibold leading-[1.1] tracking-tight text-ink md:text-4xl lg:text-[2.6rem]">
               {titleCase(product.name)}
             </h1>
-            <div className="mt-4">
+
+            <div className="mt-5 border-b border-outline pb-6">
               <ProductPrice
                 item={product}
                 visible={pricesVisible}
@@ -193,97 +229,135 @@ export function ProductPage() {
                 showOrderSave
                 pieces={orderUnitsToPieces(qty, product)}
               />
+              <p className="mt-2 text-sm text-ink-muted">
+                {bundled
+                  ? `Sold in bundles · ${product.bundlePieces} pcs each · Prices in INR`
+                  : 'Sold per piece · Prices in INR'}
+              </p>
+              <p className={`mt-1.5 text-sm font-medium ${available ? 'text-emerald-700' : 'text-red-600'}`}>
+                {available
+                  ? bundled
+                    ? `${maxUnits} bundle${maxUnits === 1 ? '' : 's'} available · ${product.stock.total} pieces in stock`
+                    : `${product.stock.total} units available`
+                  : 'Currently unavailable'}
+              </p>
             </div>
-            <p className="mt-1 text-sm text-ink-muted">
-              {bundled
-                ? `Minimum order: 1 bundle · ${product.bundlePieces} pcs each · Prices in INR`
-                : `Minimum order: 1 piece · Prices in INR`}
-            </p>
-            <p className={`mt-2 text-sm font-medium ${available ? 'text-emerald-700' : 'text-red-600'}`}>
-              {available
-                ? bundled
-                  ? `${maxUnits} bundle${maxUnits === 1 ? '' : 's'} available`
-                  : `${product.stock.total} units available`
-                : 'Currently unavailable'}
-            </p>
-            {available && bundled && (
-              <p className="mt-1 text-xs text-ink-faint">{product.stock.total} pieces in stock</p>
-            )}
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <label className="text-sm text-ink-muted" htmlFor="product-qty">
-                {bundled ? 'Bundles' : 'Quantity'}
-              </label>
-              <QuantityInput
-                id="product-qty"
-                min={minUnits}
-                max={maxUnits}
-                value={qty}
-                onChange={setQty}
-              />
-            </div>
-            {bundled && (
-              <p className="mt-2 text-sm text-ink-muted">{formatBundleBreakdown(qty, product)}</p>
-            )}
-            {overrunNote && (
-              <p className="mt-2 text-sm leading-relaxed text-amber-800/90">{overrunNote}</p>
-            )}
-
-            <div className="mt-6 flex flex-wrap gap-3">
-              {pricesVisible && (
-                <Button onClick={handleAddToCart} disabled={!available} className="flex-1 sm:flex-none">
-                  {added ? 'Added to cart' : 'Add to cart'}
-                </Button>
+            <div className="mt-6">
+              <div className="flex items-center justify-between">
+                <label className="label-caps text-[11px] text-ink" htmlFor="product-qty">
+                  {bundled ? 'Bundles' : 'Quantity'}
+                </label>
+                {bundled && (
+                  <span className="text-xs text-ink-muted">{formatBundleBreakdown(qty, product)}</span>
+                )}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <QuantityInput
+                  id="product-qty"
+                  min={minUnits}
+                  max={maxUnits}
+                  value={qty}
+                  onChange={setQty}
+                />
+                {pricesVisible && (
+                  <button
+                    type="button"
+                    onClick={handleAddToCart}
+                    disabled={!available}
+                    className="label-caps inline-flex h-12 min-w-[10rem] flex-1 items-center justify-center rounded-full bg-ink px-8 text-[11px] text-white shadow-[0_14px_28px_-14px_rgba(0,0,0,0.6)] transition hover:bg-brand disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {added ? 'Added to cart ✓' : 'Add to cart'}
+                  </button>
+                )}
+                <Tooltip label={wished ? 'Remove from wishlist' : 'Add to wishlist'} side="top">
+                  <button
+                    type="button"
+                    onClick={() => toggleWishlist(product.id)}
+                    aria-label={wished ? 'Remove from wishlist' : 'Add to wishlist'}
+                    className={`inline-flex h-12 w-12 items-center justify-center rounded-full border transition-colors ${
+                      wished
+                        ? 'border-brand bg-brand text-white'
+                        : 'border-outline text-ink hover:border-ink'
+                    }`}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill={wished ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" aria-hidden>
+                      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                    </svg>
+                  </button>
+                </Tooltip>
+              </div>
+              {overrunNote && (
+                <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-800">
+                  {overrunNote}
+                </p>
               )}
-              <Tooltip label={wished ? 'Remove from wishlist' : 'Add to wishlist'} side="top">
-                <button
-                  type="button"
-                  onClick={() => toggleWishlist(product.id)}
-                  aria-label={wished ? 'Remove from wishlist' : 'Add to wishlist'}
-                  className={`inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border transition-colors ${
-                    wished ? 'border-brand bg-brand text-white' : 'border-ink/10 text-ink-muted hover:border-brand hover:text-brand'
-                  }`}
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill={wished ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" aria-hidden>
-                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                  </svg>
-                </button>
-              </Tooltip>
             </div>
 
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Button
-                variant="whatsapp"
-                className="flex-1 sm:flex-none"
-                onClick={onWhatsAppClick}
-              >
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <Button variant="whatsapp" className="w-full" onClick={onWhatsAppClick}>
                 Enquire on WhatsApp
               </Button>
-              <Button to={`/${categoryId}`} variant="ghost" className="flex-1 sm:flex-none">
+              <Button to={`/${categoryId}`} variant="outline" className="w-full">
                 More in collection
               </Button>
             </div>
 
-            <div className="mt-8 rounded-2xl border border-ink/8 bg-surface p-5">
-              <h2 className="text-sm font-semibold uppercase tracking-widest text-ink-faint">Specifications</h2>
-              <dl className="mt-4 grid grid-cols-2 gap-4 text-sm">
-                {Object.entries(product.specifications).map(([label, value]) => (
-                  <div key={label}>
-                    <dt className="text-ink-faint">{titleCase(label)}</dt>
-                    <dd className="font-medium text-ink">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
+            <ul className="mt-6 grid grid-cols-3 gap-2">
+              {trust.map((item) => (
+                <li
+                  key={item.title}
+                  className="flex flex-col items-center gap-1.5 rounded-2xl bg-surface-high px-2 py-4 text-center"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="text-ink" aria-hidden>
+                    <path d={item.icon} />
+                  </svg>
+                  <span className="text-xs font-semibold text-ink">{item.title}</span>
+                  <span className="text-[11px] leading-tight text-ink-faint">{item.desc}</span>
+                </li>
+              ))}
+            </ul>
 
-            <p className="mt-5 text-sm leading-relaxed text-ink-muted">
-              Add this style to your enquiry cart. WhatsApp remains available for colour and bulk-pricing follow-up.
-            </p>
+            <div className="mt-6 divide-y divide-outline border-y border-outline">
+              {Object.keys(product.specifications).length > 0 && (
+                <details className="group py-4" open>
+                  <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                    Specifications
+                    <span className="text-lg leading-none text-ink-faint transition-transform group-open:rotate-45" aria-hidden>
+                      +
+                    </span>
+                  </summary>
+                  <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                    {Object.entries(product.specifications).map(([label, value]) => (
+                      <div key={label}>
+                        <dt className="label-caps text-[10px] text-ink-faint">{titleCase(label)}</dt>
+                        <dd className="mt-1 font-medium text-ink">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              )}
+              <details className="group py-4">
+                <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                  Ordering information
+                  <span className="text-lg leading-none text-ink-faint transition-transform group-open:rotate-45" aria-hidden>
+                    +
+                  </span>
+                </summary>
+                <p className="mt-4 text-sm leading-relaxed text-ink-muted">
+                  {bundled
+                    ? `Minimum order is 1 bundle (${product.bundlePieces} pieces). `
+                    : 'Minimum order is 1 piece. '}
+                  Add this style to your enquiry cart. WhatsApp remains available for colour and
+                  bulk-pricing follow-up.
+                </p>
+              </details>
+            </div>
           </div>
         </div>
       </section>
 
-      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-ink/8 bg-surface/95 p-3 backdrop-blur-lg lg:hidden">
+      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-outline bg-white/95 p-3 backdrop-blur-lg lg:hidden">
         <Button variant="whatsapp" className="flex-1" onClick={onWhatsAppClick}>
           WhatsApp
         </Button>

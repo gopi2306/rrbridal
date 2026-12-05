@@ -73,7 +73,7 @@ export function ProfilePage() {
           </dl>
         </div>
 
-        <form onSubmit={onSubmit} className="mt-6 space-y-4 rounded-3xl border border-ink/8 bg-surface p-6 shadow-soft">
+        <form onSubmit={onSubmit} className="glass-panel mt-6 space-y-4 rounded-3xl p-6">
           <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-ink-faint">
             {session?.hasPassword ? 'Change password' : 'Create password'}
           </h2>
