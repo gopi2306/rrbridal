@@ -431,7 +431,7 @@ export function AdminCataloguePage() {
         ))}
       </AdminFilterBar>
 
-      <div className="mb-5 flex flex-wrap items-end gap-3 rounded-2xl border border-ink/[0.06] bg-surface px-4 py-4">
+      <div className="glass mb-5 flex flex-wrap items-end gap-3 rounded-3xl px-4 py-4">
         <div className="min-w-[12rem] flex-1">
           <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-faint">
             Default pcs / bundle
@@ -729,7 +729,7 @@ export function AdminCataloguePage() {
                           <span
                             className={`h-1.5 w-1.5 rounded-full ${row.isAddedInB2B ? 'bg-white' : 'bg-ink/30'}`}
                           />
-                          {row.isAddedInB2B ? 'Published' : 'Hidden'}
+                          {row.isAddedInB2B ? 'Published' : 'Publish'}
                         </button>
                       </span>
                     </div>

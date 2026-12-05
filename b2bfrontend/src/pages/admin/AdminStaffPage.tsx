@@ -127,7 +127,7 @@ export function AdminStaffPage() {
 
       <form
         onSubmit={onCreate}
-        className="mb-6 grid gap-3 rounded-2xl border border-ink/[0.06] bg-surface p-5 sm:grid-cols-2"
+        className="glass mb-6 grid gap-3 rounded-3xl p-5 sm:grid-cols-2"
       >
         <AdminInput
           value={form.name}

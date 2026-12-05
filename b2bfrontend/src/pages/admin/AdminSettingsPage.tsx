@@ -398,7 +398,7 @@ export function AdminSettingsPage() {
             <button
               type="submit"
               disabled={savingSession}
-              className="mt-6 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-canvas transition hover:bg-ink/90 disabled:opacity-60"
+              className="mt-6 btn-gloss btn-gloss-dark rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
             >
               {savingSession ? 'Saving…' : 'Save session'}
             </button>
@@ -518,7 +518,7 @@ export function AdminSettingsPage() {
             <button
               type="submit"
               disabled={savingContact}
-              className="rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-canvas transition hover:bg-ink/90 disabled:opacity-60"
+              className="btn-gloss btn-gloss-dark rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
             >
               {savingContact ? 'Saving…' : 'Save numbers'}
             </button>
@@ -658,7 +658,7 @@ export function AdminSettingsPage() {
               <button
                 type="submit"
                 disabled={savingQuote}
-                className="rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-canvas transition hover:bg-ink/90 disabled:opacity-60"
+                className="btn-gloss btn-gloss-dark rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
               >
                 {savingQuote ? 'Saving…' : 'Save bank settings'}
               </button>
@@ -678,7 +678,7 @@ export function AdminSettingsPage() {
               type="submit"
               form="tax-invoice-form"
               disabled={savingInvoice}
-              className="shrink-0 self-start sm:self-auto rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-canvas transition hover:bg-ink/90 disabled:opacity-60 shadow-sm"
+              className="shrink-0 self-start sm:self-auto btn-gloss btn-gloss-dark rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-60 shadow-sm"
             >
               {savingInvoice ? 'Saving…' : 'Save Tax & Invoice Settings'}
             </button>
@@ -899,7 +899,7 @@ export function AdminSettingsPage() {
               <button
                 type="submit"
                 disabled={savingInvoice}
-                className="rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-canvas transition hover:bg-ink/90 disabled:opacity-60"
+                className="btn-gloss btn-gloss-dark rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
               >
                 {savingInvoice ? 'Saving…' : 'Save Tax & Invoice Settings'}
               </button>

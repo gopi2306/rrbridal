@@ -32,7 +32,7 @@ export function ComingSoonPage() {
         />
         <div className="absolute inset-0 bg-gradient-to-b from-obsidian/88 via-obsidian/78 to-obsidian/92" />
         <div className="pointer-events-none absolute -right-24 top-1/4 h-80 w-80 rounded-full bg-brand/30 blur-[100px]" />
-        <div className="pointer-events-none absolute -left-16 bottom-1/4 h-64 w-64 rounded-full bg-gold/15 blur-[80px]" />
+        <div className="pointer-events-none absolute -left-16 bottom-1/4 h-72 w-72 rounded-full bg-violet/30 blur-[90px]" />
       </div>
 
       <main className="relative z-10 flex flex-1 flex-col items-center justify-center px-margin-mobile py-16 text-center md:px-margin-desktop">
@@ -42,7 +42,7 @@ export function ComingSoonPage() {
           transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
           className="w-full max-w-xl"
         >
-          <div className="mx-auto inline-flex items-center rounded-full border border-outline/45 bg-canvas-warm/92 px-5 py-3 shadow-soft ring-1 ring-black/[0.04] backdrop-blur-sm">
+          <div className="mx-auto inline-flex items-center rounded-full border border-white/70 bg-white/80 px-5 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_16px_40px_-12px_rgba(0,0,0,0.5)] backdrop-blur-xl">
             <img
               src={mediaSrc(branding.logoUrl)}
               alt={branding.name}

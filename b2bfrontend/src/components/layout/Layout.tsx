@@ -9,10 +9,9 @@ import { useCatalog } from '@/context/CatalogContext'
 export function Layout() {
   const { pathname } = useLocation()
   const { sourceErrors } = useCatalog()
-  const isHome = pathname === '/'
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas">
+    <div className="flex min-h-screen flex-col">
       <ScrollToTop />
       <Header />
       {sourceErrors.length > 0 && (
@@ -20,7 +19,7 @@ export function Layout() {
           Some catalogues are temporarily unavailable. Available products are still shown.
         </div>
       )}
-      <main className={`flex-1 ${isHome ? '' : 'pt-[var(--header-height)]'}`}>
+      <main className="flex-1">
         <Outlet key={pathname} />
       </main>
       <Footer />

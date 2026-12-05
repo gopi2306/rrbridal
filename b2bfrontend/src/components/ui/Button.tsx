@@ -15,11 +15,11 @@ interface ButtonProps {
 }
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-brand text-white hover:bg-brand-dark',
-  secondary: 'bg-ink text-canvas hover:bg-ink-muted',
-  ghost: 'border border-outline text-ink-muted hover:border-brand hover:text-brand',
-  whatsapp: 'bg-[#25D366] text-white hover:bg-[#1fb855]',
-  outline: 'border border-ink/30 text-ink hover:border-brand hover:text-brand',
+  primary: 'btn-gloss',
+  secondary: 'btn-gloss btn-gloss-dark',
+  ghost: 'btn-glass text-ink-muted hover:text-brand',
+  whatsapp: 'btn-gloss btn-gloss-wa',
+  outline: 'btn-glass text-ink hover:text-brand',
 }
 
 export function Button({
@@ -33,7 +33,7 @@ export function Button({
   disabled,
 }: ButtonProps) {
   const base =
-    'inline-flex cursor-pointer items-center justify-center gap-2 px-6 py-3 text-sm font-medium transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50'
+    'inline-flex cursor-pointer items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold tracking-tight transition duration-200 disabled:cursor-not-allowed disabled:opacity-50'
 
   const classes = `${base} ${variants[variant]} ${className}`
 

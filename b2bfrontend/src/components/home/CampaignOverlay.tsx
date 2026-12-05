@@ -1,93 +1,60 @@
-import { useRef } from "react";
 import { Link } from "react-router-dom";
-import { motion, useScroll } from "framer-motion";
-import { formatPrice, getProductsByFeatured } from "@/lib/data";
 import { getCampaignBanner } from "@/lib/images";
 import { mediaSrc } from "@/lib/media";
 import { useSiteContent } from "@/context/SiteContentContext";
 import { SafeImage } from "@/components/ui/SafeImage";
-import { getProductImage } from "@/lib/images";
-import { titleCase } from "@/lib/format";
-import { Stagger, StaggerItem } from "@/components/ui/FadeIn";
-import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
-import {
-  parallaxTransformTemplate,
-  useParallaxPx,
-} from "@/hooks/useParallaxPx";
-import { useCatalog } from "@/context/CatalogContext";
-import { productPath } from "@/lib/api";
-import { formatMinOrderLabel } from "@/lib/quantity";
+import { ProductCard } from "@/components/product/ProductCard";
+import { FadeIn, Stagger, StaggerItem } from "@/components/ui/FadeIn";
+import { useHomeProducts } from "@/components/home/useHomeProducts";
 
+/** Campaign banner paired with a 2×2 product block. */
 export function CampaignOverlay() {
-  const { products: catalogProducts } = useCatalog();
   const { campaign } = useSiteContent();
-  const reduced = usePrefersReducedMotion();
-  const sectionRef = useRef<HTMLElement>(null);
-  const products = getProductsByFeatured("summer", catalogProducts).slice(0, 4);
+  const { seasonal } = useHomeProducts();
   const banner = getCampaignBanner();
   const bannerSrc = mediaSrc(campaign.imageUrl || banner.src);
 
-  const { scrollYProgress } = useScroll({
-    target: sectionRef,
-    offset: ["start end", "end start"],
-  });
-  const bannerY = useParallaxPx(scrollYProgress, -36, 36);
-
   return (
-    <section ref={sectionRef} className="relative pb-16 md:pb-20">
-      <div className="relative h-[min(56vh,520px)] w-full overflow-hidden sm:h-[min(55vh,520px)] md:h-[min(60vh,560px)]">
-        <motion.div
-          className="motion-parallax absolute inset-0"
-          style={reduced ? undefined : { y: bannerY }}
-          transformTemplate={parallaxTransformTemplate}
-        >
-            <SafeImage
+    <section className="px-margin-mobile py-14 md:px-margin-desktop md:py-20">
+      <div className="mx-auto grid max-w-container-max gap-5 lg:grid-cols-[1.05fr_1fr] lg:gap-8">
+        <FadeIn className="relative isolate min-h-[420px] overflow-hidden rounded-[2rem] lg:min-h-[640px]">
+          <SafeImage
             src={bannerSrc}
             fallback={banner.fallback}
             alt={campaign.title}
-            className="h-[115%] w-full object-cover"
+            loading="lazy"
+            className="absolute inset-0 -z-10 h-full w-full object-cover"
           />
-        </motion.div>
-        <div className="absolute inset-0 bg-linear-to-r from-canvas/92 via-canvas/55 to-canvas/15" />
-        <div className="absolute inset-x-0 bottom-0 z-20 px-margin-mobile pb-10 pt-20 sm:pb-8 sm:pt-16 md:inset-x-auto md:left-margin-desktop md:top-1/2 md:max-w-sm md:-translate-y-1/2 md:px-0 md:pb-0 md:pt-0">
-          <p className="label-caps text-brand">{campaign.eyebrow}</p>
-          <h2 className="mt-2 text-2xl font-semibold text-ink sm:text-3xl md:text-4xl">
-            {campaign.title}
-          </h2>
-          <p className="mt-3 max-w-xs text-sm leading-relaxed text-ink-muted">
-            {campaign.subtitle}
-          </p>
-          <Link
-            to={campaign.ctaHref}
-            className="label-caps mt-6 inline-flex bg-brand px-6 py-3 text-white shadow-[0_12px_28px_-10px_rgba(233,30,140,0.45)] transition-colors hover:bg-brand-dark"
-          >
-            {campaign.ctaLabel}
-          </Link>
-        </div>
-      </div>
+          <div className="absolute inset-0 -z-10 bg-linear-to-t from-obsidian/85 via-obsidian/25 to-obsidian/5" />
+          <div className="flex h-full min-h-[420px] flex-col justify-end gap-4 p-7 sm:p-10 lg:min-h-[640px]">
+            <span className="label-caps w-fit rounded-full bg-white/95 px-3.5 py-2 text-[10px] text-ink">
+              {campaign.eyebrow}
+            </span>
+            <h2 className="max-w-md font-display text-3xl font-semibold leading-tight text-white sm:text-4xl md:text-5xl">
+              {campaign.title}
+            </h2>
+            <p className="max-w-sm text-sm leading-relaxed text-white/80 md:text-base">
+              {campaign.subtitle}
+            </p>
+            <Link
+              to={campaign.ctaHref}
+              className="label-caps mt-2 inline-flex w-fit items-center gap-2 rounded-full bg-brand px-7 py-4 text-[11px] text-white"
+            >
+              {campaign.ctaLabel}
+              <span aria-hidden>→</span>
+            </Link>
+          </div>
+        </FadeIn>
 
-      <div className="relative z-10 mt-6 px-margin-mobile sm:mt-8 md:-mt-20 md:px-margin-desktop">
-        <Stagger className="mx-auto grid max-w-container-max grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 md:gap-5">
-          {products.map((product) => (
-            <StaggerItem key={product.id}>
-              <Link to={productPath(product)} className="group block">
-                <div className="aspect-[3/4] overflow-hidden rounded-sm border border-outline/40 bg-surface shadow-soft transition-all duration-500 group-hover:-translate-y-1 group-hover:border-brand/40 group-hover:shadow-elevated">
-                  <img
-                    src={getProductImage(product)}
-                    alt={product.name}
-                    className="image-hover-zoom h-full w-full object-cover"
-                  />
-                </div>
-                <p className="mt-3 line-clamp-1 text-sm font-medium text-ink transition-colors group-hover:text-brand">
-                  {titleCase(product.name)}
-                </p>
-                <p className="mt-0.5 text-xs tabular-nums text-ink-muted">
-                  {formatMinOrderLabel(product)} · {formatPrice(product.price)}
-                </p>
-              </Link>
-            </StaggerItem>
-          ))}
-        </Stagger>
+        {seasonal.length > 0 && (
+          <Stagger className="grid grid-cols-2 content-start gap-x-3 gap-y-6 sm:gap-x-5 lg:gap-x-6 lg:gap-y-8">
+            {seasonal.map((product) => (
+              <StaggerItem key={product.id}>
+                <ProductCard product={product} />
+              </StaggerItem>
+            ))}
+          </Stagger>
+        )}
       </div>
     </section>
   );

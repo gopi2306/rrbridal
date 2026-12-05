@@ -192,7 +192,7 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
           role="dialog"
           aria-modal="true"
           aria-label="Site navigation"
-          className="fixed inset-0 z-[60] flex flex-col bg-canvas/98 backdrop-blur-xl"
+          className="fixed inset-0 z-[60] flex flex-col bg-white"
           variants={reduced ? undefined : panel}
           initial="hidden"
           animate="show"
@@ -205,7 +205,7 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
                 <p className="truncate text-xs text-ink-muted">{branding.name}</p>
               </div>
 
-              <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-outline/60 bg-surface p-0.5">
+              <div className="flex shrink-0 items-center gap-0.5 glass rounded-full p-0.5">
                 <MenuIconBtn to="/cart" onClick={onClose} label={cartLabel} count={cartCount}>
                   <CartIcon />
                 </MenuIconBtn>
@@ -250,7 +250,7 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
               <div className="mx-auto grid max-w-container-max gap-8 lg:grid-cols-12 lg:gap-10">
                 <nav className="lg:col-span-4" aria-label="Pages">
                   <p className="label-caps text-ink-faint">Pages</p>
-                  <ul className="mt-3 divide-y divide-outline/50 overflow-hidden rounded-xl border border-outline/50 bg-surface">
+                  <ul className="mt-3 glass divide-y divide-outline/50 overflow-hidden rounded-2xl">
                     {PAGE_LINKS.map((link, i) => (
                       <li key={link.to}>
                         <Link
@@ -291,7 +291,7 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
                         <Link
                           to={cat.href}
                           onClick={onClose}
-                          className="group block overflow-hidden rounded-lg bg-surface ring-1 ring-outline/50 transition-[ring-color,transform] duration-300 hover:-translate-y-0.5 hover:ring-brand/40"
+                          className="group block overflow-hidden rounded-2xl bg-surface shadow-soft ring-1 ring-white/70 transition-[ring-color,transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-elevated hover:ring-brand/40"
                         >
                           <div className="relative aspect-[4/5] overflow-hidden">
                             <img

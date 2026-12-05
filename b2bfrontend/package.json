@@ -11,12 +11,15 @@
     "compress:images": "node scripts/compress-images.mjs"
   },
   "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "framer-motion": "^12.15.0",
     "libphonenumber-js": "^1.13.11",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-phone-number-input": "^3.4.17",
     "react-router-dom": "^7.6.1",
+    "three": "^0.187.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

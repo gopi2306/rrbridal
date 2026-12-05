@@ -1,9 +1,11 @@
 import { Hero } from '@/components/home/Hero'
-import { CategoryCollage } from '@/components/home/CategoryCollage'
-import { TrendingSplit } from '@/components/home/TrendingSplit'
-import { NewArrivalsShowcase } from '@/components/home/NewArrivalsShowcase'
+import { CategoryPills } from '@/components/home/CategoryPills'
+import { NewArrivalsGrid } from '@/components/home/NewArrivalsGrid'
+import { SpotlightPiece } from '@/components/home/SpotlightPiece'
+import { BestsellersRail } from '@/components/home/BestsellersRail'
 import { CampaignOverlay } from '@/components/home/CampaignOverlay'
-import { PremiumLine } from '@/components/home/PremiumLine'
+import { ShopByCategoryTabs } from '@/components/home/ShopByCategoryTabs'
+import { PremiumMosaic } from '@/components/home/PremiumMosaic'
 import { RetailVoices } from '@/components/home/RetailVoices'
 import { TradeAssurance } from '@/components/home/TradeAssurance'
 import { WhatsAppStrip } from '@/components/home/WhatsAppStrip'
@@ -12,11 +14,13 @@ export function HomePage() {
   return (
     <>
       <Hero />
-      <CategoryCollage />
-      <TrendingSplit />
-      <NewArrivalsShowcase />
+      <CategoryPills />
+      <NewArrivalsGrid />
+      <SpotlightPiece />
+      <BestsellersRail />
       <CampaignOverlay />
-      <PremiumLine />
+      <ShopByCategoryTabs />
+      <PremiumMosaic />
       <RetailVoices />
       <TradeAssurance />
       <WhatsAppStrip />

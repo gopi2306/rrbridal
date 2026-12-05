@@ -125,7 +125,7 @@ export function Hero() {
   return (
     <section
       ref={sectionRef}
-      className="relative min-h-svh w-full overflow-hidden bg-obsidian md:min-h-0 md:h-[min(100svh,56.25vw)]"
+      className="relative h-[min(78svh,640px)] w-full overflow-hidden bg-obsidian md:h-[min(calc(100svh-6rem),46vw)] md:min-h-[480px]"
     >
       {/* Imagery */}
       <motion.div
@@ -197,11 +197,11 @@ export function Hero() {
 
       {/* Content */}
       <motion.div
-        className="motion-parallax absolute inset-0 z-20 flex min-h-svh flex-col md:min-h-0"
+        className="motion-parallax absolute inset-0 z-20 flex flex-col"
         style={reduced ? undefined : { y: contentY, opacity: contentOpacity }}
         transformTemplate={parallaxTransformTemplate}
       >
-        <div className="mx-auto flex w-full max-w-container-max flex-1 items-center px-margin-mobile md:pt-12 md:px-margin-desktop">
+        <div className="mx-auto flex w-full max-w-container-max flex-1 items-center px-margin-mobile pt-[var(--header-height,4.5rem)] md:px-margin-desktop">
           <div className="max-w-2xl text-left lg:max-w-3xl">
             <div className="mb-5 flex flex-wrap gap-2 sm:mb-6">
               {hero.trustChips.map((chip) => (

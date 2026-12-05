@@ -569,7 +569,7 @@ export function AdminOrdersPage() {
       {/* Action / Remarks Modal */}
       {actionModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-6">
+          <div className="glass-strong max-w-md w-full rounded-3xl p-6">
             <h3 className="font-bold text-stone-900 text-base mb-2">
               {actionModal.action === 'confirm'
                 ? 'Confirm Wholesale Order'
@@ -732,7 +732,7 @@ export function AdminOrdersPage() {
       {/* Order Detail Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-w-2xl w-full bg-white rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+          <div className="glass-strong max-w-2xl w-full rounded-3xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="p-5 border-b border-stone-200 flex items-center justify-between bg-stone-50">
               <div>
                 <h3 className="font-bold text-stone-900 text-base">

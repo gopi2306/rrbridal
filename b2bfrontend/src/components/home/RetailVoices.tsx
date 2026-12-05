@@ -129,11 +129,6 @@ export function RetailVoices() {
 
   return (
     <section className="relative section-pad overflow-hidden">
-      <div
-        className="pointer-events-none absolute -right-32 top-0 h-96 w-96 rounded-full bg-brand/6 blur-[120px]"
-        aria-hidden
-      />
-
       <div className="relative mx-auto max-w-container-max">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <FadeIn className="max-w-2xl">

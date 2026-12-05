@@ -1,9 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { adminLogin, ApiRequestError } from '@/lib/api'
+import { useSiteContent } from '@/context/SiteContentContext'
+import { mediaSrc } from '@/lib/media'
+import { AccessDecor, Ornament } from '@/components/access/AccessDecor'
+
+const INPUT =
+  'w-full rounded-sm border border-ink/20 bg-white px-4 py-3.5 text-sm text-ink outline-none transition placeholder:text-ink-faint/70 hover:border-ink/40 focus:border-brand focus:ring-2 focus:ring-brand/15'
 
 export function AdminLoginPage() {
   const navigate = useNavigate()
+  const { branding } = useSiteContent()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -34,47 +41,78 @@ export function AdminLoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#14110f] px-4">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(233,30,140,0.28),transparent_40%),radial-gradient(circle_at_80%_80%,rgba(184,134,11,0.12),transparent_35%)]" />
-      <form
-        onSubmit={onSubmit}
-        className="relative w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-[#1c1816] p-8 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.55)]"
-      >
-        <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-brand">Admin</p>
-        <h1 className="mt-3 font-accent text-4xl font-semibold text-white">Sign in</h1>
-        <p className="mt-2 text-sm text-white/45">Manage access, catalogue publish, and enquiries.</p>
+    <div className="fixed inset-0 overflow-hidden bg-white">
+      <AccessDecor />
 
-        <label className="mt-8 block text-sm text-white/70">
-          Email
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            className="mt-2 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/25 focus:border-brand/50 focus:ring-2 focus:ring-brand/20"
-            placeholder="admin@example.com"
+      <div className="relative flex h-full flex-col">
+        {/* Fixed header: logo + ornament */}
+        <header className="shrink-0 px-6 pb-3 pt-4 text-center sm:pt-5">
+          <img
+            src={mediaSrc(branding.logoUrl)}
+            alt={branding.name}
+            className="mx-auto h-16 w-auto max-w-[70%] object-contain sm:h-24"
           />
-        </label>
-        <label className="mt-4 block text-sm text-white/70">
-          Password
-          <input
-            type="password"
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="mt-2 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/25 focus:border-brand/50 focus:ring-2 focus:ring-brand/20"
-            placeholder="••••••••"
-          />
-        </label>
-        {error && <p className="mt-4 text-sm text-rose-300">{error}</p>}
-        <button
-          type="submit"
-          disabled={submitting}
-          className="mt-7 w-full rounded-full bg-brand px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-60"
-        >
-          {submitting ? 'Signing in…' : 'Enter console'}
-        </button>
-      </form>
+          <Ornament />
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <main className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center px-6 py-8 sm:py-10">
+            <h1 className="font-accent text-4xl font-medium not-italic leading-tight text-brand sm:text-5xl">
+              Admin Console
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-ink-muted">
+              Manage access, catalogue publish, and enquiries.
+            </p>
+
+            <form onSubmit={onSubmit} className="mt-8 space-y-4">
+              <div>
+                <label htmlFor="admin-email" className="text-xs font-medium uppercase tracking-[0.1em] text-ink">
+                  Email
+                </label>
+                <input
+                  id="admin-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  className={`${INPUT} mt-1.5`}
+                  placeholder="admin@example.com"
+                />
+              </div>
+              <div>
+                <label htmlFor="admin-password" className="text-xs font-medium uppercase tracking-[0.1em] text-ink">
+                  Password
+                </label>
+                <input
+                  id="admin-password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className={`${INPUT} mt-1.5`}
+                  placeholder="••••••••"
+                />
+              </div>
+
+              {error && (
+                <p className="border-l-2 border-red-500 bg-red-50/80 px-4 py-3 text-sm leading-relaxed text-red-700">
+                  {error}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="btn-wave btn-wave-dark w-full rounded-sm bg-brand px-6 py-4 text-sm font-medium uppercase tracking-[0.14em] text-white disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {submitting ? 'Signing in…' : 'Enter console'}
+              </button>
+            </form>
+          </main>
+        </div>
+      </div>
     </div>
   )
 }
