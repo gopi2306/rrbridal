@@ -12,10 +12,34 @@ describe('database configuration', () => {
         { key: 'disabled', label: 'Disabled', uri: 'mongodb://localhost:27017/off', enabled: false },
       ]),
     );
+    const stockLocation = { kind: 'warehouse', code: 'main' };
     assert.deepEqual(sources, [
-      { key: 'main_db', label: 'Main', uri: 'mongodb://localhost:27017/main', enabled: true },
-      { key: 'disabled', label: 'Disabled', uri: 'mongodb://localhost:27017/off', enabled: false },
+      { key: 'main_db', label: 'Main', uri: 'mongodb://localhost:27017/main', stockLocation, enabled: true },
+      { key: 'disabled', label: 'Disabled', uri: 'mongodb://localhost:27017/off', stockLocation, enabled: false },
     ]);
+  });
+
+  it('parses and validates the optional stock location', () => {
+    const [source] = parseDatabaseSources(
+      JSON.stringify([
+        {
+          key: 'main',
+          label: 'Main',
+          uri: 'mongodb://localhost:27017/main',
+          stockLocation: { kind: 'Store', code: ' Store-001 ' },
+        },
+      ]),
+    );
+    assert.deepEqual(source.stockLocation, { kind: 'store', code: 'store-001' });
+    assert.throws(
+      () =>
+        parseDatabaseSources(
+          JSON.stringify([
+            { key: 'main', label: 'Main', uri: 'mongodb://localhost:27017/main', stockLocation: { kind: 'shelf' } },
+          ]),
+        ),
+      /stockLocation requires kind/,
+    );
   });
 
   it('rejects duplicate keys and non-Mongo URIs', () => {

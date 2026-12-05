@@ -28,6 +28,7 @@ import { TaxInvoiceService } from './invoice/tax-invoice.service';
 import { PaymentReceiptService } from './invoice/payment-receipt.service';
 import { OrderService } from './order/order.service';
 import { OrderController } from './order/order.controller';
+import { B2bStockService } from './stock/b2b-stock.service';
 
 const publicPath = join(process.cwd(), 'public');
 const serveFrontend = existsSync(join(publicPath, 'index.html'));
@@ -60,6 +61,7 @@ const serveFrontend = existsSync(join(publicPath, 'index.html'));
     MailService,
     AccessService,
     ContentService,
+    B2bStockService,
     AdminCatalogueService,
     BusinessService,
     QuotationService,

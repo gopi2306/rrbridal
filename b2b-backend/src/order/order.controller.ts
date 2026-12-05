@@ -117,6 +117,13 @@ export class OrderController {
     return this.orderService.resendInvoiceEmail(id);
   }
 
+  @Post('admin/orders/:id/retry-stock-sync')
+  @UseGuards(AdminSessionGuard)
+  @ApiOperation({ summary: 'Retry failed stock deduction (or restock) for an order' })
+  async adminRetryStockSync(@Param('id') id: string) {
+    return this.orderService.retryStockSync(id);
+  }
+
   @Patch('admin/orders/:id/status')
   @UseGuards(AdminSessionGuard)
   @ApiOperation({ summary: 'Update fulfillment status of an order' })

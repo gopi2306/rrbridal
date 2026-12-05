@@ -1,12 +1,34 @@
 import { BadRequestException } from '@nestjs/common';
 
+export type StockLocation = {
+  kind: 'warehouse' | 'store' | 'in_transit';
+  /** Warehouse / in_transit Location.code, or the store id when kind is 'store'. */
+  code: string;
+};
+
 export type DatabaseSource = {
   key: string;
   label: string;
   uri: string;
   publicApiBaseUrl?: string;
+  /** Ledger location used for B2B stock adds and B2B order sales. Defaults to warehouse "main". */
+  stockLocation: StockLocation;
   enabled: boolean;
 };
+
+export const DEFAULT_STOCK_LOCATION: StockLocation = { kind: 'warehouse', code: 'main' };
+
+function parseStockLocation(value: unknown, key: string): StockLocation {
+  if (value == null) return { ...DEFAULT_STOCK_LOCATION };
+  if (typeof value !== 'object') throw new Error(`Database '${key}' has an invalid stockLocation`);
+  const record = value as Record<string, unknown>;
+  const kind = typeof record.kind === 'string' ? record.kind.trim().toLowerCase() : '';
+  const code = typeof record.code === 'string' ? record.code.trim().toLowerCase() : '';
+  if (!['warehouse', 'store', 'in_transit'].includes(kind) || !code) {
+    throw new Error(`Database '${key}' stockLocation requires kind (warehouse|store|in_transit) and code`);
+  }
+  return { kind: kind as StockLocation['kind'], code };
+}
 
 const KEY_PATTERN = /^[a-z][a-z0-9_-]{1,62}$/;
 
@@ -47,8 +69,9 @@ export function parseDatabaseSources(raw = process.env.B2B_DATABASES): DatabaseS
     if (publicApiBaseUrl && !/^https?:\/\//i.test(publicApiBaseUrl)) {
       throw new Error(`Database '${key}' has an invalid publicApiBaseUrl`);
     }
+    const stockLocation = parseStockLocation(record.stockLocation, key);
     seen.add(key);
-    return { key, label, uri, ...(publicApiBaseUrl ? { publicApiBaseUrl } : {}), enabled };
+    return { key, label, uri, ...(publicApiBaseUrl ? { publicApiBaseUrl } : {}), stockLocation, enabled };
   });
 }
 

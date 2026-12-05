@@ -37,6 +37,13 @@ export type OrderPayment = {
   status: 'created' | 'paid' | 'failed' | 'cancelled';
 };
 
+/** Per-database result of posting a paid B2B order as a store bill and ledger rows. */
+export type StockSyncEntry = {
+  status: 'done' | 'failed';
+  error?: string;
+  updatedAt: Date;
+};
+
 export type OrderDoc = {
   _id?: ObjectId;
   orderNo: string;
@@ -68,6 +75,14 @@ export type OrderDoc = {
   note?: string;
   quotationId?: string;
   quotationNo?: string;
+  /** Stock deduction status per databaseKey (set after payment is verified). */
+  stockSync?: Record<string, StockSyncEntry>;
+  /** Set once every database has been deducted; makes verifyPayment/retry idempotent. */
+  stockDeductedAt?: Date;
+  /** Set once a cancelled order has been returned to stock. */
+  stockRestockedAt?: Date;
+  /** Short-lived lock so concurrent verify/retry calls do not double-post. */
+  stockSyncStartedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 };

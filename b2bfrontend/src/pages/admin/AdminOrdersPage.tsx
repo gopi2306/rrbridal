@@ -5,6 +5,7 @@ import {
   adminOrder,
   adminOrders,
   adminResendInvoiceEmail,
+  adminRetryStockSync,
   adminUpdateOrderStatus,
   type AdminOrderSummary,
   type OrderDetail,
@@ -110,6 +111,23 @@ export function AdminOrdersPage() {
       await adminDownloadReceiptPdf(row.id, row.orderNo)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to download receipt PDF.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const retryStockSync = async (row: AdminOrderSummary) => {
+    setBusy(`stock-${row.id}`)
+    setError('')
+    setSuccessMsg('')
+    try {
+      const result = await adminRetryStockSync(row.id)
+      if (result.ok) setSuccessMsg(`Stock synced for ${row.orderNo}.`)
+      else if (result.skipped) setSuccessMsg(`Stock sync for ${row.orderNo} is already running or complete.`)
+      else setError(`Stock sync still failing for ${row.orderNo}: ${result.failed.join(', ')}`)
+      load()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to retry stock sync.')
     } finally {
       setBusy('')
     }
@@ -425,6 +443,23 @@ export function AdminOrdersPage() {
                       <p className="mt-1 text-xs text-rose-600">
                         Reason: {row.statusRemarks}
                       </p>
+                    )}
+
+                    {(row.stockSyncFailed?.length ?? 0) > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                        <span className="min-w-0 flex-1">
+                          Stock was not updated in: <strong>{row.stockSyncFailed!.join(', ')}</strong>. Payment is
+                          unaffected; retry to deduct inventory.
+                        </span>
+                        <AdminButton
+                          variant="ghost"
+                          disabled={busy === `stock-${row.id}`}
+                          onClick={() => void retryStockSync(row)}
+                          className="text-xs"
+                        >
+                          {busy === `stock-${row.id}` ? 'Retrying…' : 'Retry stock sync'}
+                        </AdminButton>
+                      </div>
                     )}
                   </div>
 

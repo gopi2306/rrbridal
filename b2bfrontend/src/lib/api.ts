@@ -924,7 +924,23 @@ export interface AdminOrderSummary {
   }
   customerEmailSent: boolean
   adminEmailSent: boolean
+  /** Databases where deducting stock for this paid order failed (retry from the admin portal). */
+  stockSyncFailed?: string[]
+  stockSync?: Record<string, { status: 'done' | 'failed'; error?: string; updatedAt?: string }>
+  stockDeductedAt?: string
+  stockRestockedAt?: string
   createdAt: string
+}
+
+export function adminRetryStockSync(id: string) {
+  return request<{
+    ok: boolean
+    skipped: boolean
+    failed: string[]
+    stockSyncFailed: string[]
+    stockDeductedAt?: string
+    stockRestockedAt?: string
+  }>(`/admin/orders/${encodeURIComponent(id)}/retry-stock-sync`, { method: 'POST' })
 }
 
 export function createRazorpayOrder(input: CreateRazorpayOrderInput) {

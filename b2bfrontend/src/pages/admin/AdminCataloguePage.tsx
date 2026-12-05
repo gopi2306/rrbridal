@@ -543,7 +543,7 @@ export function AdminCataloguePage() {
       </div>
 
       <AdminPanel>
-        <div className="hidden border-b border-ink/[0.05] px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint xl:grid xl:grid-cols-[3.2rem_minmax(0,1.2fr)_0.5fr_0.6fr_1fr_0.5fr_0.75fr_0.5fr_0.65fr] xl:gap-3">
+        <div className="hidden border-b border-ink/[0.05] px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint xl:grid xl:grid-cols-[3.2rem_minmax(0,1.2fr)_0.5fr_0.6fr_1fr_1fr_0.75fr_0.5fr_0.65fr] xl:gap-3">
           <span>Img</span>
           <span>Product</span>
           <span>SKU</span>
@@ -573,7 +573,7 @@ export function AdminCataloguePage() {
                 return (
                   <li
                     key={row.id}
-                    className="grid items-center gap-3 px-5 py-4 xl:grid-cols-[3.2rem_minmax(0,1.2fr)_0.5fr_0.6fr_1fr_0.5fr_0.75fr_0.5fr_0.65fr] xl:gap-3"
+                    className="grid items-center gap-3 px-5 py-4 xl:grid-cols-[3.2rem_minmax(0,1.2fr)_0.5fr_0.6fr_1fr_1fr_0.75fr_0.5fr_0.65fr] xl:gap-3"
                   >
                     <div className="h-12 w-12 overflow-hidden rounded-lg bg-ink/[0.04] ring-1 ring-ink/[0.06]">
                       {thumb ? (
@@ -643,9 +643,14 @@ export function AdminCataloguePage() {
                       )}
                     </div>
 
-                    <p className="hidden text-right text-sm tabular-nums text-ink-muted xl:block">
-                      {row.stockPieces}
-                    </p>
+                    <div className="flex items-center gap-2 xl:justify-end">
+                      <span
+                        className="hidden text-sm tabular-nums text-ink-muted xl:inline"
+                        title="Actual store stock"
+                      >
+                        {row.stockPieces}
+                      </span>
+                    </div>
 
                     <div className="flex items-center gap-2">
                       <AdminInput

@@ -14,6 +14,7 @@ import { StorefrontService } from '../storefront/storefront.service';
 import { TaxInvoiceService } from '../invoice/tax-invoice.service';
 import { PaymentReceiptService } from '../invoice/payment-receipt.service';
 import { QuotationService } from '../quotation/quotation.service';
+import { B2bStockService } from '../stock/b2b-stock.service';
 import {
   CreateRazorpayOrderDto,
   OrderCustomer,
@@ -34,6 +35,7 @@ export class OrderService {
     private readonly access: AccessService,
     private readonly mail: MailService,
     private readonly quotations: QuotationService,
+    private readonly stock: B2bStockService,
   ) {}
 
   private getRazorpayCredentials() {
@@ -81,11 +83,26 @@ export class OrderService {
         throw new BadRequestException('Order must contain at least one item');
       }
 
+      const requestedUnits = new Map<string, number>();
       for (const item of dto.lines) {
         if (item.quantity <= 0) continue;
         const offer = await this.storefront.detail(item.databaseKey, item.productId).catch(() => null);
         if (!offer) {
           throw new BadRequestException(`Product ${item.productId} was not found in catalog`);
+        }
+
+        // Sellable stock is the real store stock; quantity is in bundles (or pieces if unbundled).
+        const stockKey = `${offer.databaseKey}:${offer.sku}`;
+        const requested = (requestedUnits.get(stockKey) ?? 0) + item.quantity;
+        requestedUnits.set(stockKey, requested);
+        const unitLabel = offer.bundlePieces > 1 ? 'bundles' : 'pieces';
+        if (offer.availableBundles <= 0) {
+          throw new BadRequestException(`${offer.name} is out of stock`);
+        }
+        if (requested > offer.availableBundles) {
+          throw new BadRequestException(
+            `Only ${offer.availableBundles} ${unitLabel} of ${offer.name} are available; reduce the quantity`,
+          );
         }
         const unitPrice = offer.price ?? 0;
         if (unitPrice <= 0) {
@@ -367,6 +384,18 @@ export class OrderService {
         },
       },
     );
+
+    // Payment is confirmed: post a store bill + StoreInvoicePosted ledger rows in each respective
+    // database. A stock problem must never undo a verified payment; it is recorded in
+    // order.stockSync and can be retried from the admin portal.
+    try {
+      const stockResult = await this.stock.deductForOrder(order);
+      if (!stockResult.ok && !stockResult.skipped) {
+        this.logger.warn(`Stock deduction incomplete for ${order.orderNo}: ${stockResult.failed.join(', ')}`);
+      }
+    } catch (e) {
+      this.logger.error(`Stock deduction failed for ${order.orderNo}`, e as Error);
+    }
 
     if (order.quotationId) {
       try {
@@ -706,6 +735,7 @@ export class OrderService {
       payment: order.payment,
       customerEmailSent: order.customerEmailSent,
       adminEmailSent: order.adminEmailSent,
+      ...this.stockSummary(order),
       createdAt: order.createdAt,
     }));
   }
@@ -739,6 +769,50 @@ export class OrderService {
     );
 
     return { sent };
+  }
+
+  /** Re-run a failed stock deduction (or restock for a cancelled order) for the admin portal. */
+  async retryStockSync(id: string) {
+    if (!ObjectId.isValid(id)) throw new NotFoundException('Order not found');
+    const order = await this.appDb.collection<OrderDoc>('orders').findOne({ _id: new ObjectId(id) });
+    if (!order) throw new NotFoundException('Order not found');
+
+    let result;
+    if (order.status === 'cancelled') {
+      if (!order.stockDeductedAt || order.stockRestockedAt) {
+        throw new BadRequestException('Nothing to restock for this order');
+      }
+      result = await this.stock.restockForOrder(order);
+    } else {
+      if (order.payment?.status !== 'paid') {
+        throw new BadRequestException('Stock is only deducted for paid orders');
+      }
+      result = await this.stock.deductForOrder(order);
+    }
+
+    const fresh = await this.appDb.collection<OrderDoc>('orders').findOne({ _id: order._id });
+    return {
+      ok: result.ok,
+      skipped: result.skipped,
+      failed: result.failed,
+      ...this.stockSummary(fresh ?? order),
+    };
+  }
+
+  private stockSummary(order: OrderDoc) {
+    const sync = order.stockSync ?? {};
+    // A cancelled order that was deducted but not yet returned to stock also needs a retry.
+    const restockPending = order.status === 'cancelled' && !!order.stockDeductedAt && !order.stockRestockedAt;
+    return {
+      stockSync: sync,
+      stockDeductedAt: order.stockDeductedAt,
+      stockRestockedAt: order.stockRestockedAt,
+      stockSyncFailed: restockPending
+        ? Object.keys(sync)
+        : Object.entries(sync)
+            .filter(([, entry]) => entry.status === 'failed')
+            .map(([databaseKey]) => databaseKey),
+    };
   }
 
   async cancelOrder(id: string) {
@@ -897,6 +971,18 @@ export class OrderService {
       { _id: new ObjectId(id) },
       { $set: updatePayload },
     );
+
+    // A paid order whose stock was already deducted goes back to stock when cancelled.
+    if (status === 'cancelled' && order.stockDeductedAt && !order.stockRestockedAt) {
+      try {
+        const restock = await this.stock.restockForOrder(order);
+        if (!restock.ok && !restock.skipped) {
+          this.logger.warn(`Restock incomplete for ${order.orderNo}: ${restock.failed.join(', ')}`);
+        }
+      } catch (e) {
+        this.logger.error(`Restock failed for ${order.orderNo}`, e as Error);
+      }
+    }
 
     // Send Status Update Email if requested or by default for status transitions
     if (options?.sendEmail !== false && order.customer.email) {

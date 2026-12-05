@@ -5,10 +5,10 @@ import { AccessService } from '../access/access.service';
 import { DatabaseSource } from '../config/database-config';
 import { ConnectionRegistryService } from '../database/connection-registry.service';
 import { QuotationService } from '../quotation/quotation.service';
+import { B2bStockService } from '../stock/b2b-stock.service';
 import { StorefrontCatalogQueryDto, StorefrontEnquiryDto, StorefrontEnquiryLineDto } from './storefront.dto';
 
 const PRODUCTS = 'products';
-const LEDGER = 'inventoryledgerentries';
 const CATEGORIES = 'categories';
 const SUB_CATEGORIES = 'sub_categories';
 const CUSTOMERS = 'customers';
@@ -49,6 +49,7 @@ export class StorefrontService {
     private readonly registry: ConnectionRegistryService,
     private readonly quotations: QuotationService,
     private readonly access: AccessService,
+    private readonly stock: B2bStockService,
   ) {}
 
   sourceLabel(databaseKey: string) {
@@ -202,7 +203,7 @@ export class StorefrontService {
       if (!product) {
         throw new BadRequestException(`Product unavailable for quotation (${line.productId})`);
       }
-      const unitPrice = this.number(product.storePrice ?? product.sellingPrice ?? product.mrp ?? 0);
+      const unitPrice = this.sellingUnitPrice(product);
       quoteLines.push({
         name: String(product.itemName ?? product.shortName ?? product.sku ?? 'Item'),
         sku: String(product.sku ?? ''),
@@ -329,8 +330,8 @@ export class StorefrontService {
     const skus = products.map((product) => String(product.sku ?? '')).filter(Boolean);
     const categoryIds = [...new Set(products.map((product) => this.refString(product.categoryId)).filter(Boolean))];
     const subCategoryIds = [...new Set(products.map((product) => this.refString(product.subCategoryId)).filter(Boolean))];
-    const [balances, categories, subCategories] = await Promise.all([
-      this.stockBySku(db, skus),
+    const [stockPieces, categories, subCategories] = await Promise.all([
+      this.stock.ledgerPiecesBySku(db, source.stockLocation, skus),
       this.findByIds(db, CATEGORIES, categoryIds),
       this.findByIds(db, SUB_CATEGORIES, subCategoryIds),
     ]);
@@ -345,9 +346,15 @@ export class StorefrontService {
       const categoryName = String(categoryDoc?.name ?? product.itemProductType ?? 'Collections');
       const categoryKey = this.slugify(categoryName) || 'collections';
       const subCategoryName = subCategoryDoc?.name ? String(subCategoryDoc.name) : '';
-      const balance = balances.get(sku) ?? { warehouse: 0, store: 0, inTransit: 0 };
-      const total = balance.warehouse + balance.store;
-      const price = this.number(product.storePrice ?? product.sellingPrice ?? product.mrp ?? 0);
+      // Sellable stock is the real ledger stock at the database's configured store (never below 0).
+      const total = Math.max(0, Math.round(stockPieces.get(sku) ?? 0));
+      const kind = source.stockLocation.kind;
+      const balance = {
+        warehouse: kind === 'warehouse' ? total : 0,
+        store: kind === 'store' ? total : 0,
+        inTransit: kind === 'in_transit' ? total : 0,
+      };
+      const price = this.sellingUnitPrice(product);
       const mrp = product.mrp == null ? null : this.number(product.mrp);
       const name = String(product.itemName ?? product.shortName ?? sku);
       // Kept for API/compat; storefront ordering no longer uses ERP MOQ.
@@ -391,26 +398,6 @@ export class StorefrontService {
         },
       };
     });
-  }
-
-  private async stockBySku(db: Db, skus: string[]) {
-    const rows = await db.collection(LEDGER).aggregate<{
-      _id: { sku: string; locationKind: string };
-      quantity: number;
-    }>([
-      { $match: { sku: { $in: skus } } },
-      { $addFields: { normalizedLocation: { $ifNull: ['$locationKind', 'warehouse'] } } },
-      { $group: { _id: { sku: '$sku', locationKind: '$normalizedLocation' }, quantity: { $sum: '$qtyDelta' } } },
-    ]).toArray();
-    const result = new Map<string, { warehouse: number; store: number; inTransit: number }>();
-    for (const row of rows) {
-      const current = result.get(row._id.sku) ?? { warehouse: 0, store: 0, inTransit: 0 };
-      if (row._id.locationKind === 'warehouse') current.warehouse += row.quantity;
-      else if (row._id.locationKind === 'store') current.store += row.quantity;
-      else if (row._id.locationKind === 'in_transit') current.inTransit += row.quantity;
-      result.set(row._id.sku, current);
-    }
-    return result;
   }
 
   private async writeEnquiry(
@@ -461,12 +448,13 @@ export class StorefrontService {
     if (byId.size !== new Set(lines.map((line) => line.productId)).size) {
       throw new BadRequestException('One or more products are unavailable for B2B');
     }
-    const balances = await this.stockBySku(db, products.map((product) => String(product.sku)));
+    const enquirySkus = products.map((product) => String(product.sku));
+    const stockPieces = await this.stock.ledgerPiecesBySku(db, source.stockLocation, enquirySkus);
     const enquiryLines = lines.map((line) => {
       const product = byId.get(line.productId)!;
       const sku = String(product.sku);
-      const balance = balances.get(sku);
-      const ledgerPieces = (balance?.warehouse ?? 0) + (balance?.store ?? 0);
+      // Sellable stock = real ledger stock at the database's configured store.
+      const ledgerPieces = Math.max(0, Math.round(stockPieces.get(sku) ?? 0));
       // MOQ from ERP disabled for storefront enquiry validation.
       // const moq = Math.max(1, Math.round(this.number(product.itemPerUnit ?? product.minimumShelfFit ?? 1)));
       const bundlePieces = this.normalizeBundlePieces(product.bundlePieces);
@@ -606,6 +594,15 @@ export class StorefrontService {
   private number(value: unknown): number {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  /** First price that is greater than zero: storePrice, then sellingPrice, then mrp. */
+  private sellingUnitPrice(product: Record<string, unknown>): number {
+    for (const candidate of [product.storePrice, product.sellingPrice, product.mrp]) {
+      const value = this.number(candidate);
+      if (value > 0) return value;
+    }
+    return 0;
   }
 
   private normalizeBundlePieces(value: unknown): number {

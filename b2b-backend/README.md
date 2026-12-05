@@ -38,6 +38,7 @@ B2B_DATABASES=[{"key":"rrbridal_store","label":"RR Bridal Store","uri":"mongodb:
 - `label` is returned to clients.
 - `uri` is never returned by the API.
 - `publicApiBaseUrl` is the central-backend origin used to turn relative product media paths into browser URLs.
+- `stockLocation` is the store whose real inventory the B2B storefront shows and sells from, e.g. `{"kind":"store","code":"store-001"}`. B2B has no stock entry of its own: the quantity is the sum of `inventoryledgerentries` at that store, and Publish only controls whether customers see a product. A paid order posts a bill in `store_invoices` (device `b2b-online`) plus `StoreInvoicePosted` ledger rows at that store, so `kind` must be `store` and `code` must exist in that database's `stores`. Cancelling an order deletes the bill and posts `StoreInvoiceDeleted` rows. B2B bill numbers use their own counter starting at `B2B_BILL_SEQ_START` (default 900001) so they never collide with POS bills.
 - Set `"enabled":false` to disable an entry.
 - Configuration changes require a restart.
 - Each source has its own MongoDB client pool. Failed sources are reported per database during an `all` query.

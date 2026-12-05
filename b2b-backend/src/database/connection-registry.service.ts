@@ -27,7 +27,7 @@ export class ConnectionRegistryService implements OnApplicationShutdown {
   private readonly connecting = new Map<string, Promise<MongoClient>>();
   private readonly concurrency = Math.max(1, Number(process.env.B2B_FANOUT_CONCURRENCY ?? 4));
 
-  list(): Array<Omit<DatabaseSource, 'uri'>> {
+  list(): Array<Pick<DatabaseSource, 'key' | 'label' | 'enabled'>> {
     return this.sources.map(({ key, label, enabled }) => ({ key, label, enabled }));
   }
 

@@ -1,7 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Db, Document, ObjectId } from 'mongodb';
+import { Document, ObjectId } from 'mongodb';
 import { ConnectionRegistryService } from '../database/connection-registry.service';
 import { DatabaseSource, requireWriteDatabaseKey } from '../config/database-config';
+import { B2bStockService } from '../stock/b2b-stock.service';
 import {
   AdminCatalogueQueryDto,
   BulkUpdateBundlePiecesDto,
@@ -12,7 +13,10 @@ import {
 
 @Injectable()
 export class AdminCatalogueService {
-  constructor(private readonly registry: ConnectionRegistryService) {}
+  constructor(
+    private readonly registry: ConnectionRegistryService,
+    private readonly stock: B2bStockService,
+  ) {}
 
   async list(query: AdminCatalogueQueryDto) {
     const databaseKey = requireWriteDatabaseKey(query.databaseKey);
@@ -114,7 +118,8 @@ export class AdminCatalogueService {
     );
 
     const skus = data.map((product) => String(product.sku ?? '')).filter(Boolean);
-    const stockMap = await this.stockBySku(db, skus);
+    // Real stock at the database's configured store.
+    const stockMap = await this.stock.availableBySku(databaseKey, skus, db);
 
     return {
       databaseKey: source.key,
@@ -138,8 +143,7 @@ export class AdminCatalogueService {
         const imageUrl = images[0] ?? null;
         const hasImage = images.length > 0;
         const bundlePieces = normalizeBundlePieces(product.bundlePieces);
-        const balance = stockMap.get(String(product.sku ?? ''));
-        const stockPieces = Math.max(0, Math.round((balance?.warehouse ?? 0) + (balance?.store ?? 0)));
+        const stockPieces = Math.max(0, Math.round(stockMap.get(String(product.sku ?? '')) ?? 0));
         return {
           id: String(product._id),
           sku: String(product.sku ?? ''),
@@ -363,35 +367,6 @@ export class AdminCatalogueService {
       .project({ _id: 1, mediaItems: 1, mediaUrls: 1 })
       .toArray();
     return rows.filter((product) => resolveImages(source, product).length === 0);
-  }
-
-  private async stockBySku(db: Db, skus: string[]) {
-    if (!skus.length) return new Map<string, { warehouse: number; store: number }>();
-    const rows = await db
-      .collection('inventoryledgerentries')
-      .aggregate<{
-        _id: { sku: string; locationKind: string };
-        quantity: number;
-      }>([
-        { $match: { sku: { $in: skus } } },
-        { $addFields: { normalizedLocation: { $ifNull: ['$locationKind', 'warehouse'] } } },
-        {
-          $group: {
-            _id: { sku: '$sku', locationKind: '$normalizedLocation' },
-            quantity: { $sum: '$qtyDelta' },
-          },
-        },
-      ])
-      .toArray();
-
-    const result = new Map<string, { warehouse: number; store: number }>();
-    for (const row of rows) {
-      const current = result.get(row._id.sku) ?? { warehouse: 0, store: 0 };
-      if (row._id.locationKind === 'warehouse') current.warehouse += row.quantity;
-      else if (row._id.locationKind === 'store') current.store += row.quantity;
-      result.set(row._id.sku, current);
-    }
-    return result;
   }
 }
 
