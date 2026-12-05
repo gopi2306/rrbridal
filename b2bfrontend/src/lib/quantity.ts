@@ -20,6 +20,48 @@ export type BundleProductLike = {
   stock: { total: number; available: boolean }
 }
 
+export type ColourStockLike = {
+  colourId: string
+  name: string
+  hexCode?: string
+  qtyPieces: number
+  availableBundles: number
+}
+
+/** True when the product is tracked by colour and a colour must be chosen to order it. */
+export function hasColours(product: { colours?: ColourStockLike[] }) {
+  return (product.colours?.length ?? 0) > 0
+}
+
+export function cartLineKey(id: string, colourId?: string) {
+  return colourId ? `${id}#${colourId}` : id
+}
+
+/**
+ * The product as seen for one colour: sellable bundles and stock are that colour's (never above the
+ * product's own). Returns the product unchanged when no matching colour is given.
+ */
+export function scopeToColour<T extends BundleProductLike & { colours?: ColourStockLike[] }>(
+  product: T,
+  colourId?: string,
+): T {
+  const colour = colourId ? product.colours?.find((item) => item.colourId === colourId) : undefined
+  if (!colour) return product
+  const availableBundles = Math.max(
+    0,
+    Math.min(product.availableBundles ?? colour.availableBundles, colour.availableBundles),
+  )
+  return {
+    ...product,
+    availableBundles,
+    stock: {
+      ...product.stock,
+      total: Math.max(0, Math.min(product.stock.total, colour.qtyPieces)),
+      available: product.stock.available && availableBundles > 0,
+    },
+  }
+}
+
 export function getBundlePieces(product: BundleProductLike) {
   const n = Math.round(Number(product.bundlePieces ?? 1))
   return Number.isFinite(n) && n > 1 ? Math.min(10_000, n) : 1

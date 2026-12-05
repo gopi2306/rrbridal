@@ -18,6 +18,9 @@ export type OrderLine = {
   databaseKey: string;
   name: string;
   sku: string;
+  /** Colour picked for a colour-tracked product. `name` already includes it for invoices and bills. */
+  colourId?: string;
+  colourName?: string;
   hsn: string;
   quantity: number; // in order units (bundles or pieces)
   bundlePieces: number;
@@ -103,6 +106,8 @@ export type CreateRazorpayOrderDto = {
   lines: Array<{
     databaseKey: string;
     productId: string;
+    /** Required when the product has colour-wise stock. */
+    colourId?: string;
     quantity: number;
   }>;
   note?: string;

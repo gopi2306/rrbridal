@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { BreadcrumbBar } from '@/components/layout/BreadcrumbBar'
 import { Button } from '@/components/ui/Button'
 import { WhatsAppPickerModal } from '@/components/ui/WhatsAppPickerModal'
@@ -27,6 +27,7 @@ import {
   formatBundleStockOverrunNote,
   getMaxOrderUnits,
   getMinOrderUnits,
+  hasColours,
   isBundledProduct,
   isProductOrderable,
   orderUnitsToPieces,
@@ -68,6 +69,75 @@ function toProduct(offer: Product | (Omit<Product, 'views' | 'categoryPath'> & P
   }
 }
 
+/** Units for one colour: 0 (not ordering this colour) up to what is in stock. */
+function ColourUnitsInput({
+  value,
+  max,
+  disabled,
+  label,
+  onChange,
+}: {
+  value: number
+  max: number
+  disabled?: boolean
+  label: string
+  onChange: (value: number) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const hi = Math.max(0, Math.round(max))
+  const clamp = (raw: number) => Math.min(hi, Math.max(0, Math.round(raw)))
+
+  const commit = (raw: string) => {
+    const parsed = Number(raw.trim())
+    setDraft(null)
+    const next = raw.trim() === '' || !Number.isFinite(parsed) ? 0 : clamp(parsed)
+    if (next !== value) onChange(next)
+  }
+
+  const step = (delta: number) => onChange(clamp(value + delta))
+  const buttonClass =
+    'inline-flex h-9 w-9 items-center justify-center rounded-full border border-ink/15 text-ink transition hover:border-ink/40 disabled:cursor-not-allowed disabled:opacity-40'
+
+  return (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={disabled || value <= 0}
+        onClick={() => step(-1)}
+        aria-label={`Decrease ${label}`}
+      >
+        −
+      </button>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={hi}
+        step={1}
+        disabled={disabled}
+        aria-label={label}
+        value={draft ?? String(value)}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={(event) => commit(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+        className="h-9 w-16 rounded-xl border border-ink/10 bg-surface px-2 text-center text-sm tabular-nums text-ink disabled:bg-transparent"
+      />
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={disabled || value >= hi}
+        onClick={() => step(1)}
+        aria-label={`Increase ${label}`}
+      >
+        +
+      </button>
+    </div>
+  )
+}
+
 export function ProductPage() {
   const { databaseKey, productId } = useParams()
   const { products, loading: catalogLoading } = useCatalog()
@@ -80,7 +150,16 @@ export function ProductPage() {
   const [qty, setQty] = useState(() => (cached ? getMinOrderUnits(cached) : 1))
   const [added, setAdded] = useState(false)
   const [waPickerOpen, setWaPickerOpen] = useState(false)
-  const available = product ? isProductOrderable(product) : false
+  // Colour-tracked products are ordered per colour: units (bundles) entered for each colour.
+  const [colourQty, setColourQty] = useState<Record<string, number>>({})
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const colourTracked = product ? hasColours(product) : false
+  const available = product
+    ? colourTracked
+      ? (product.colours ?? []).some((item) => item.availableBundles > 0)
+      : isProductOrderable(product)
+    : false
   const waOptions = useWhatsAppOptions()
   const productShareUrl = product ? getProductShareUrl(productPath(product)) : ''
   const waMessage = product
@@ -108,6 +187,29 @@ export function ProductPage() {
     }
     openProductWhatsApp(waOptions[0])
   }
+
+  // Start with one unit of the first in-stock colour (or the colour from the cart link) and keep
+  // the entered quantities within each colour's stock when the product refreshes.
+  useEffect(() => {
+    const colours = product?.colours ?? []
+    if (colours.length === 0) {
+      setColourQty({})
+      return
+    }
+    setColourQty((current) => {
+      if (colours.some((item) => item.colourId in current)) {
+        return Object.fromEntries(
+          colours.map((item) => [item.colourId, Math.min(current[item.colourId] ?? 0, item.availableBundles)]),
+        )
+      }
+      const wanted = searchParams.get('colour')
+      const first =
+        colours.find((item) => item.colourId === wanted && item.availableBundles > 0) ??
+        colours.find((item) => item.availableBundles > 0)
+      return Object.fromEntries(colours.map((item) => [item.colourId, item.colourId === first?.colourId ? 1 : 0]))
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product])
 
   useEffect(() => {
     if (cached) {
@@ -153,16 +255,40 @@ export function ProductPage() {
   const categoryId = product.category.key
   const category = getCategoryById(categoryId)
   const wished = isInWishlist(product.id)
-  const bundled = isBundledProduct(product)
-  const minUnits = getMinOrderUnits(product)
-  const maxUnits = getMaxOrderUnits(product)
-  const overrunNote = bundled ? formatBundleStockOverrunNote(qty, product) : null
+  const scoped = product
+  const bundled = isBundledProduct(scoped)
+  const minUnits = getMinOrderUnits(scoped)
+  const colourRows = product.colours ?? []
+  const maxUnits = colourTracked
+    ? Math.max(0, ...colourRows.map((item) => item.availableBundles))
+    : getMaxOrderUnits(scoped)
+  const bundleSize = Math.max(1, Math.round(product.bundlePieces) || 1)
+  const colourUnits = colourRows.reduce((sum, item) => sum + (colourQty[item.colourId] ?? 0), 0)
+  const totalStock = colourRows.reduce((sum, item) => sum + item.availableBundles, 0)
+  const overrunNote = !colourTracked && bundled ? formatBundleStockOverrunNote(qty, scoped) : null
+
+  const setColourUnits = (id: string, units: number) =>
+    setColourQty((current) => ({ ...current, [id]: units }))
+
+  const goBack = () => {
+    if (window.history.length > 1) navigate(-1)
+    else navigate(`/${categoryId}`)
+  }
 
   const handleAddToCart = () => {
-    addToCart(product, orderUnitsToPieces(qty, product))
+    if (colourTracked) {
+      if (colourUnits < 1) return
+      for (const colour of colourRows) {
+        const units = colourQty[colour.colourId] ?? 0
+        if (units > 0) addToCart(product, units * bundleSize, colour.colourId)
+      }
+    } else {
+      addToCart(product, orderUnitsToPieces(qty, scoped))
+    }
     setAdded(true)
     window.setTimeout(() => setAdded(false), 2000)
   }
+  const canAdd = available && (!colourTracked || colourUnits > 0)
 
   return (
     <>
@@ -175,6 +301,13 @@ export function ProductPage() {
       />
 
       <section className="mx-auto max-w-7xl page-x py-8 pb-28 md:py-12 md:pb-12">
+        <button
+          type="button"
+          onClick={goBack}
+          className="mb-5 inline-flex items-center gap-1.5 text-sm text-ink-muted transition-colors hover:text-brand"
+        >
+          <span aria-hidden="true">←</span> Back
+        </button>
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:gap-12 lg:items-start">
           <ProductGallery product={product} />
 
@@ -191,7 +324,7 @@ export function ProductPage() {
                 visible={pricesVisible}
                 size="lg"
                 showOrderSave
-                pieces={orderUnitsToPieces(qty, product)}
+                pieces={colourTracked ? Math.max(1, colourUnits) * bundleSize : orderUnitsToPieces(qty, scoped)}
               />
             </div>
             <p className="mt-1 text-sm text-ink-muted">
@@ -201,29 +334,84 @@ export function ProductPage() {
             </p>
             <p className={`mt-2 text-sm font-medium ${available ? 'text-emerald-700' : 'text-red-600'}`}>
               {available
-                ? bundled
-                  ? `${maxUnits} bundle${maxUnits === 1 ? '' : 's'} available`
-                  : `${product.stock.total} units available`
+                ? colourTracked
+                  ? `${totalStock} ${bundled ? `bundle${totalStock === 1 ? '' : 's'}` : 'units'} available across ${colourRows.length} colours`
+                  : bundled
+                    ? `${maxUnits} bundle${maxUnits === 1 ? '' : 's'} available`
+                    : `${scoped.stock.total} units available`
                 : 'Currently unavailable'}
             </p>
-            {available && bundled && (
-              <p className="mt-1 text-xs text-ink-faint">{product.stock.total} pieces in stock</p>
+            {available && bundled && !colourTracked && (
+              <p className="mt-1 text-xs text-ink-faint">{scoped.stock.total} pieces in stock</p>
             )}
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <label className="text-sm text-ink-muted" htmlFor="product-qty">
-                {bundled ? 'Bundles' : 'Quantity'}
-              </label>
-              <QuantityInput
-                id="product-qty"
-                min={minUnits}
-                max={maxUnits}
-                value={qty}
-                onChange={setQty}
-              />
-            </div>
-            {bundled && (
-              <p className="mt-2 text-sm text-ink-muted">{formatBundleBreakdown(qty, product)}</p>
+            {colourTracked && (
+              <div className="mt-5">
+                <p className="text-sm text-ink-muted">
+                  Choose quantity for each colour
+                  <span className="text-ink-faint"> · {bundled ? 'bundles' : 'pieces'}</span>
+                </p>
+                <ul className="mt-2 divide-y divide-ink/8 rounded-2xl border border-ink/10 bg-surface">
+                  {colourRows.map((colour) => {
+                    const soldOut = colour.availableBundles <= 0
+                    const units = colourQty[colour.colourId] ?? 0
+                    return (
+                      <li
+                        key={colour.colourId}
+                        className={`flex items-center justify-between gap-3 px-4 py-3 ${soldOut ? 'opacity-50' : ''}`}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            className="h-6 w-6 shrink-0 rounded-full ring-1 ring-ink/25"
+                            style={{ backgroundColor: colour.hexCode || '#e7e0d5' }}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-ink">{titleCase(colour.name)}</p>
+                            <p className="text-xs text-ink-faint">
+                              {soldOut
+                                ? 'Out of stock'
+                                : `${colour.availableBundles} ${bundled ? `bundle${colour.availableBundles === 1 ? '' : 's'}` : 'pcs'} available`}
+                            </p>
+                          </div>
+                        </div>
+                        <ColourUnitsInput
+                          value={units}
+                          max={colour.availableBundles}
+                          disabled={soldOut}
+                          label={`${bundled ? 'Bundles' : 'Quantity'} of ${colour.name}`}
+                          onChange={(next) => setColourUnits(colour.colourId, next)}
+                        />
+                      </li>
+                    )
+                  })}
+                </ul>
+                <p className="mt-2 text-sm text-ink-muted">
+                  {colourUnits > 0
+                    ? `Total: ${formatBundleBreakdown(colourUnits, scoped)}`
+                    : 'Enter a quantity for at least one colour.'}
+                </p>
+              </div>
+            )}
+
+            {!colourTracked && (
+              <>
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <label className="text-sm text-ink-muted" htmlFor="product-qty">
+                    {bundled ? 'Bundles' : 'Quantity'}
+                  </label>
+                  <QuantityInput
+                    id="product-qty"
+                    min={minUnits}
+                    max={maxUnits}
+                    value={qty}
+                    onChange={setQty}
+                  />
+                </div>
+                {bundled && (
+                  <p className="mt-2 text-sm text-ink-muted">{formatBundleBreakdown(qty, scoped)}</p>
+                )}
+              </>
             )}
             {overrunNote && (
               <p className="mt-2 text-sm leading-relaxed text-amber-800/90">{overrunNote}</p>
@@ -231,8 +419,13 @@ export function ProductPage() {
 
             <div className="mt-6 flex flex-wrap gap-3">
               {pricesVisible && (
-                <Button onClick={handleAddToCart} disabled={!available} className="flex-1 sm:flex-none">
+                <Button onClick={handleAddToCart} disabled={!canAdd} className="flex-1 sm:flex-none">
                   {added ? 'Added to cart' : 'Add to cart'}
+                </Button>
+              )}
+              {added && (
+                <Button to="/cart" variant="ghost" className="flex-1 sm:flex-none">
+                  View cart
                 </Button>
               )}
               <Tooltip label={wished ? 'Remove from wishlist' : 'Add to wishlist'} side="top">
@@ -288,8 +481,8 @@ export function ProductPage() {
           WhatsApp
         </Button>
         {pricesVisible && (
-          <Button onClick={handleAddToCart} disabled={!available} className="flex-1">
-            Add to cart
+          <Button onClick={handleAddToCart} disabled={!canAdd} className="flex-1">
+            {added ? 'Added' : 'Add to cart'}
           </Button>
         )}
       </div>

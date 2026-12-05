@@ -6,6 +6,7 @@ import { DatabaseSource } from '../config/database-config';
 import { ConnectionRegistryService } from '../database/connection-registry.service';
 import { QuotationService } from '../quotation/quotation.service';
 import { B2bStockService } from '../stock/b2b-stock.service';
+import { ColourStockService } from '../stock/colour-stock.service';
 import { StorefrontCatalogQueryDto, StorefrontEnquiryDto, StorefrontEnquiryLineDto } from './storefront.dto';
 
 const PRODUCTS = 'products';
@@ -13,6 +14,15 @@ const CATEGORIES = 'categories';
 const SUB_CATEGORIES = 'sub_categories';
 const CUSTOMERS = 'customers';
 const ENQUIRIES = 'b2b_enquiries';
+
+export type StorefrontColourStock = {
+  colourId: string;
+  code: string;
+  name: string;
+  hexCode: string;
+  qtyPieces: number;
+  availableBundles: number;
+};
 
 export type StorefrontOffer = {
   id: string;
@@ -28,6 +38,8 @@ export type StorefrontOffer = {
   bundlePieces: number;
   minBundles: number;
   availableBundles: number;
+  /** Colour-wise stock. Empty when the product is not colour tracked (SKU-level stock applies). */
+  colours: StorefrontColourStock[];
   category: { key: string; name: string };
   subCategory: { key: string; name: string } | null;
   images: string[];
@@ -50,6 +62,7 @@ export class StorefrontService {
     private readonly quotations: QuotationService,
     private readonly access: AccessService,
     private readonly stock: B2bStockService,
+    private readonly colourStock: ColourStockService,
   ) {}
 
   sourceLabel(databaseKey: string) {
@@ -125,6 +138,8 @@ export class StorefrontService {
       quantity: number;
       name?: string;
       sku?: string;
+      colourId?: string;
+      colourName?: string;
       unitPrice?: number;
       amount?: number;
     }> = [];
@@ -146,6 +161,8 @@ export class StorefrontService {
               quantity: line.quantity,
               name: line.name,
               sku: line.sku,
+              colourId: line.colourId,
+              colourName: line.colourName,
               unitPrice: line.unitPrice,
               amount: line.amount,
             });
@@ -178,6 +195,13 @@ export class StorefrontService {
   }
 
   async createQuotationRequest(dto: StorefrontEnquiryDto) {
+    const settings = await this.access.getSettings();
+    if (settings.quotationsEnabled === false) {
+      throw new BadRequestException(
+        'Quotation requests are turned off. Use Pay Online or WhatsApp, or ask the seller to enable quotations in settings.',
+      );
+    }
+
     const requestId = dto.requestId?.trim() || randomUUID();
     const quoteLines: Array<{
       name: string;
@@ -187,6 +211,8 @@ export class StorefrontService {
       databaseLabel?: string;
       databaseKey?: string;
       productId?: string;
+      colourId?: string;
+      colourName?: string;
     }> = [];
 
     for (const line of dto.lines) {
@@ -204,19 +230,22 @@ export class StorefrontService {
         throw new BadRequestException(`Product unavailable for quotation (${line.productId})`);
       }
       const unitPrice = this.sellingUnitPrice(product);
+      const quantity = Math.round(Number(line.quantity));
+      const colour = await this.resolveLineColour(source.key, product, line.colourId, quantity, true);
+      const baseName = String(product.itemName ?? product.shortName ?? product.sku ?? 'Item');
       quoteLines.push({
-        name: String(product.itemName ?? product.shortName ?? product.sku ?? 'Item'),
+        name: colour ? `${baseName} - ${colour.colourName}` : baseName,
         sku: String(product.sku ?? ''),
-        quantity: Math.round(Number(line.quantity)),
+        quantity,
         unitPrice,
         databaseLabel: source.label,
         databaseKey: source.key,
         productId: line.productId,
+        ...(colour ? { colourId: colour.colourId, colourName: colour.colourName } : {}),
       });
     }
 
     const subtotal = quoteLines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
-    const settings = await this.access.getSettings();
     if (settings.minOrderAmount > 0 && subtotal < settings.minOrderAmount) {
       throw new BadRequestException(
         `Quotation requests require a minimum cart of ₹${settings.minOrderAmount.toLocaleString('en-IN')}`,
@@ -254,6 +283,8 @@ export class StorefrontService {
       quantity: number;
       unitPrice: number;
       databaseLabel?: string;
+      colourId?: string;
+      colourName?: string;
     }> = [];
 
     for (const line of dto.lines) {
@@ -277,12 +308,16 @@ export class StorefrontService {
         : (product.mrp && Number(product.mrp) > 0)
         ? this.number(product.mrp)
         : 0;
+      const quantity = Math.round(Number(line.quantity));
+      const colour = await this.resolveLineColour(source.key, product, line.colourId, quantity, true);
+      const baseName = String(product.itemName ?? product.shortName ?? product.sku ?? 'Item');
       quoteLines.push({
-        name: String(product.itemName ?? product.shortName ?? product.sku ?? 'Item'),
+        name: colour ? `${baseName} - ${colour.colourName}` : baseName,
         sku: String(product.sku ?? ''),
-        quantity: Math.round(Number(line.quantity)),
+        quantity,
         unitPrice,
         databaseLabel: source.label,
+        ...(colour ? { colourId: colour.colourId, colourName: colour.colourName } : {}),
       });
     }
 
@@ -330,10 +365,11 @@ export class StorefrontService {
     const skus = products.map((product) => String(product.sku ?? '')).filter(Boolean);
     const categoryIds = [...new Set(products.map((product) => this.refString(product.categoryId)).filter(Boolean))];
     const subCategoryIds = [...new Set(products.map((product) => this.refString(product.subCategoryId)).filter(Boolean))];
-    const [stockPieces, categories, subCategories] = await Promise.all([
+    const [stockPieces, categories, subCategories, colourRows] = await Promise.all([
       this.stock.ledgerPiecesBySku(db, source.stockLocation, skus),
       this.findByIds(db, CATEGORIES, categoryIds),
       this.findByIds(db, SUB_CATEGORIES, subCategoryIds),
+      this.colourStock.rowsBySku(source.key, skus),
     ]);
     const categoryMap = new Map(categories.map((item) => [String(item._id), item]));
     const subCategoryMap = new Map(subCategories.map((item) => [String(item._id), item]));
@@ -363,7 +399,20 @@ export class StorefrontService {
       // MOQ-derived minimum disabled — order minimum is always 1 bundle/piece.
       // const minBundles = this.minBundlesFromMoq(moq, bundlePieces);
       const minBundles = 1;
-      const availableBundles = this.availableBundlesFromStock(total, bundlePieces);
+      const colours: StorefrontColourStock[] = (colourRows.get(sku) ?? []).map((row) => ({
+        colourId: row.colourId,
+        code: row.colourCode,
+        name: row.colourName,
+        hexCode: row.hexCode,
+        qtyPieces: row.qtyPieces,
+        availableBundles: this.colourBundles(row.qtyPieces, bundlePieces),
+      }));
+      // A colour-tracked product sells what its colours hold, capped by the real SKU stock.
+      let availableBundles = this.availableBundlesFromStock(total, bundlePieces);
+      if (colours.length > 0) {
+        const colourBundles = colours.reduce((sum, colour) => sum + colour.availableBundles, 0);
+        availableBundles = Math.min(availableBundles, colourBundles);
+      }
       return {
         id: `${source.key}:${productId}`,
         databaseKey: source.key,
@@ -378,6 +427,7 @@ export class StorefrontService {
         bundlePieces,
         minBundles,
         availableBundles,
+        colours,
         category: { key: categoryKey, name: categoryName },
         subCategory: subCategoryName
           ? { key: this.slugify(subCategoryName), name: subCategoryName }
@@ -422,6 +472,8 @@ export class StorefrontService {
                 productId?: unknown
                 sku?: unknown
                 name?: unknown
+                colourId?: unknown
+                colourName?: unknown
                 quantity?: unknown
                 unitPrice?: unknown
                 amount?: unknown
@@ -429,6 +481,8 @@ export class StorefrontService {
               productId: String(line.productId ?? ''),
               sku: String(line.sku ?? ''),
               name: String(line.name ?? line.sku ?? ''),
+              colourId: line.colourId ? String(line.colourId) : undefined,
+              colourName: line.colourName ? String(line.colourName) : undefined,
               quantity: Number(line.quantity ?? 0),
               unitPrice: Number(line.unitPrice ?? 0),
               amount: Number(line.amount ?? 0),
@@ -450,7 +504,7 @@ export class StorefrontService {
     }
     const enquirySkus = products.map((product) => String(product.sku));
     const stockPieces = await this.stock.ledgerPiecesBySku(db, source.stockLocation, enquirySkus);
-    const enquiryLines = lines.map((line) => {
+    const enquiryLines = await Promise.all(lines.map(async (line) => {
       const product = byId.get(line.productId)!;
       const sku = String(product.sku);
       // Sellable stock = real ledger stock at the database's configured store.
@@ -488,6 +542,7 @@ export class StorefrontService {
       if (bundlePieces > 1 && quantity % bundlePieces !== 0) {
         throw new BadRequestException(`Quantity for ${sku} must be whole bundles of ${bundlePieces} pieces`);
       }
+      const colour = await this.resolveLineColour(source.key, product, line.colourId, quantity, true);
 
       const unitPrice = (product.storePrice && Number(product.storePrice) > 0)
         ? this.number(product.storePrice)
@@ -500,13 +555,14 @@ export class StorefrontService {
         productId: product._id,
         sku,
         name: String(product.itemName ?? sku),
+        ...(colour ? { colourId: colour.colourId, colourName: colour.colourName } : {}),
         quantity,
         unitPrice,
         amount: unitPrice * quantity,
         bundlePieces,
         bundles: bundlePieces > 1 ? quantity / bundlePieces : quantity,
       };
-    });
+    }));
     const now = new Date();
     const retailer = {
       name: dto.retailer.businessName.trim(),
@@ -546,6 +602,8 @@ export class StorefrontService {
         productId: String(line.productId),
         sku: line.sku,
         name: line.name,
+        colourId: line.colourId,
+        colourName: line.colourName,
         quantity: line.quantity,
         unitPrice: line.unitPrice,
         amount: line.amount,
@@ -614,6 +672,45 @@ export class StorefrontService {
   private minBundlesFromMoq(moqPieces: number, bundlePieces: number): number {
     if (bundlePieces <= 1) return Math.max(1, Math.round(moqPieces));
     return Math.max(1, Math.round(moqPieces / bundlePieces));
+  }
+
+  /** Whole bundles a colour can still supply. */
+  private colourBundles(pieces: number, bundlePieces: number): number {
+    if (bundlePieces <= 1) return Math.max(0, Math.round(pieces));
+    return Math.max(0, Math.floor(pieces / bundlePieces));
+  }
+
+  /**
+   * For a colour-tracked product, require a valid colour on the line and (optionally) enough pieces of it.
+   * Returns null for products that are not colour tracked.
+   */
+  private async resolveLineColour(
+    databaseKey: string,
+    product: Document,
+    colourId: string | undefined,
+    quantityPieces: number,
+    checkStock: boolean,
+  ): Promise<{ colourId: string; colourName: string } | null> {
+    const sku = String(product.sku ?? '').trim();
+    const rows = await this.colourStock.rowsForSku(databaseKey, sku);
+    if (rows.length === 0) return null;
+    const id = colourId?.trim();
+    if (!id) throw new BadRequestException(`Select a colour for ${sku}`);
+    const row = rows.find((candidate) => candidate.colourId === id);
+    if (!row) throw new BadRequestException(`That colour is not available for ${sku}`);
+    if (checkStock) {
+      const bundlePieces = this.normalizeBundlePieces(product.bundlePieces);
+      const bundles = this.colourBundles(row.qtyPieces, bundlePieces);
+      if (bundles <= 0) throw new BadRequestException(`${row.colourName} is out of stock for ${sku}`);
+      if (quantityPieces > bundles * bundlePieces) {
+        throw new BadRequestException(
+          bundlePieces > 1
+            ? `Only ${bundles} bundles of ${row.colourName} available for ${sku}`
+            : `Only ${row.qtyPieces} pieces of ${row.colourName} available for ${sku}`,
+        );
+      }
+    }
+    return { colourId: row.colourId, colourName: row.colourName };
   }
 
   private availableBundlesFromStock(stockPieces: number, bundlePieces: number): number {

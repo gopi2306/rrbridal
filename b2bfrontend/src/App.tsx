@@ -22,6 +22,7 @@ const AdminLoginPage = lazy(() => import('@/pages/admin/AdminLoginPage').then((m
 const AdminLayout = lazy(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.AdminLayout })))
 const AdminRequestsPage = lazy(() => import('@/pages/admin/AdminRequestsPage').then((m) => ({ default: m.AdminRequestsPage })))
 const AdminCataloguePage = lazy(() => import('@/pages/admin/AdminCataloguePage').then((m) => ({ default: m.AdminCataloguePage })))
+const AdminColourInventoryPage = lazy(() => import('@/pages/admin/AdminColourInventoryPage').then((m) => ({ default: m.AdminColourInventoryPage })))
 const AdminEnquiriesPage = lazy(() => import('@/pages/admin/AdminEnquiriesPage').then((m) => ({ default: m.AdminEnquiriesPage })))
 const AdminQuotationsPage = lazy(() => import('@/pages/admin/AdminQuotationsPage').then((m) => ({ default: m.AdminQuotationsPage })))
 const AdminOrdersPage = lazy(() => import('@/pages/admin/AdminOrdersPage').then((m) => ({ default: m.AdminOrdersPage })))
@@ -58,6 +59,7 @@ export default function App() {
           <Route path="admin" element={<AdminLayout />}>
             <Route index element={<AdminRequestsPage />} />
             <Route path="catalogue" element={<AdminCataloguePage />} />
+            <Route path="colour-inventory" element={<AdminColourInventoryPage />} />
             <Route path="enquiries" element={<AdminEnquiriesPage />} />
             <Route path="quotations" element={<AdminQuotationsPage />} />
             <Route path="orders" element={<AdminOrdersPage />} />

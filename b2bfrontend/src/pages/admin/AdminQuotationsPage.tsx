@@ -267,7 +267,7 @@ export function AdminQuotationsPage() {
       <AdminPageHeader
         eyebrow="Quotations"
         title="Quotation requests"
-        description="Lower a unit price, add a discount note, then Send quote with offer — or Decline. Quantity stays as requested."
+        description="Customers ask for a discount or raise an enquiry on the cart. Lower a unit price, add your reply note, then Send quote with offer — or Decline. Quantity stays as they requested."
       />
 
       <AdminFilterBar>

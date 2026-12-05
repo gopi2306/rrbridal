@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import type { Product } from "@/types";
 import { getProductImage } from "@/lib/images";
@@ -10,7 +10,13 @@ import { useShop } from "@/context/ShopContext";
 import { titleCase } from "@/lib/format";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ProductPrice } from "@/components/ui/ProductPrice";
-import { formatMinOrderLabel, getMaxOrderUnits, isBundledProduct, isProductOrderable } from "@/lib/quantity";
+import {
+  formatMinOrderLabel,
+  getMaxOrderUnits,
+  hasColours,
+  isBundledProduct,
+  isProductOrderable,
+} from "@/lib/quantity";
 
 interface ProductCardProps {
   product: Product;
@@ -18,7 +24,11 @@ interface ProductCardProps {
 
 export function ProductCard({ product }: ProductCardProps) {
   const reduced = usePrefersReducedMotion();
+  const navigate = useNavigate();
   const { addToCart, toggleWishlist, isInWishlist } = useShop();
+  // Colour-tracked products are ordered per colour, so choosing one happens on the product page.
+  const colourTracked = hasColours(product);
+  const colours = product.colours ?? [];
   const { pricesVisible } = useAccess();
   const image = getProductImage(product);
   const wished = isInWishlist(product.id);
@@ -100,11 +110,14 @@ export function ProductCard({ product }: ProductCardProps) {
             </button>
           </Tooltip>
           {pricesVisible && (
-          <Tooltip label={available ? "Add to cart" : "Out of stock"} side="bottom">
+          <Tooltip
+            label={!available ? "Out of stock" : colourTracked ? "Choose colour" : "Add to cart"}
+            side="bottom"
+          >
             <button
               type="button"
-              aria-label="Add to cart"
-              onClick={() => addToCart(product)}
+              aria-label={colourTracked ? "Choose colour" : "Add to cart"}
+              onClick={() => (colourTracked ? navigate(productPath(product)) : addToCart(product))}
               disabled={!available}
               className="flex h-8 w-8 items-center justify-center border border-outline bg-canvas/80 text-ink backdrop-blur-sm hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -131,6 +144,19 @@ export function ProductCard({ product }: ProductCardProps) {
           {titleCase(product.name)}
         </h3>
         <ProductPrice item={product} visible={pricesVisible} size="sm" />
+        {colourTracked && (
+          <div className="flex items-center gap-1" aria-label="Available colours">
+            {colours.slice(0, 6).map((colour) => (
+              <span
+                key={colour.colourId}
+                title={colour.availableBundles > 0 ? colour.name : `${colour.name} (out of stock)`}
+                className={`h-3.5 w-3.5 rounded-full ring-1 ring-ink/25 ${colour.availableBundles > 0 ? "" : "opacity-30"}`}
+                style={{ backgroundColor: colour.hexCode || "#e7e0d5" }}
+              />
+            ))}
+            {colours.length > 6 && <span className="text-[10px] text-ink-faint">+{colours.length - 6}</span>}
+          </div>
+        )}
         <p className="text-xs text-ink-muted">
           {available
             ? bundled

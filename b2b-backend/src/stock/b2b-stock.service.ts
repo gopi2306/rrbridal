@@ -5,6 +5,7 @@ import { AppDatabaseService } from '../database/app-database.service';
 import { ConnectionRegistryService } from '../database/connection-registry.service';
 import { OrderDoc, OrderLine, StockSyncEntry } from '../order/order.types';
 import { DEFAULT_BILL_NUMBER_PATTERN, formatBillNumber } from './bill-number';
+import { ColourStockService } from './colour-stock.service';
 
 const PRODUCTS = 'products';
 const LEDGER = 'inventoryledgerentries';
@@ -50,6 +51,7 @@ export class B2bStockService {
   constructor(
     private readonly registry: ConnectionRegistryService,
     private readonly appDb: AppDatabaseService,
+    private readonly colourStock: ColourStockService,
   ) {}
 
   /** Ledger quantity (pieces) at one stock location per SKU; SKUs without rows are absent. */
@@ -187,10 +189,61 @@ export class B2bStockService {
     return groups;
   }
 
-  private piecesBySku(lines: OrderLine[]): Map<string, number> {
+  /**
+   * Pieces to post for each order line. Bundled lines are `quantity (bundles) × product.bundlePieces`;
+   * piece-based lines (quotations use bundlePieces = 1) stay as quantity / totalPieces.
+   */
+  private async linesWithPostedPieces(db: Db, lines: OrderLine[]): Promise<Array<OrderLine & { postedPieces: number }>> {
+    const ids = lines
+      .map((line) => line.productId)
+      .filter((id): id is string => Boolean(id) && ObjectId.isValid(id))
+      .map((id) => new ObjectId(id));
+    const products = ids.length
+      ? await db.collection(PRODUCTS).find({ _id: { $in: ids } }).project({ sku: 1, bundlePieces: 1 }).toArray()
+      : [];
+    const byId = new Map(products.map((product) => [String(product._id), product]));
+    const bySku = new Map(
+      products.map((product) => [String(product.sku ?? '').trim().toLowerCase(), product]),
+    );
+
+    return lines.map((line) => {
+      const product =
+        (line.productId && byId.get(line.productId)) ||
+        bySku.get(String(line.sku ?? '').trim().toLowerCase());
+      const productBundle = normalizeBundlePieces(product?.bundlePieces);
+      const lineBundle = normalizeBundlePieces(line.bundlePieces);
+      const units = Math.max(0, Math.round(Number(line.quantity) || 0));
+      const storedPieces = Math.max(0, Math.round(Number(line.totalPieces) || 0));
+
+      // Storefront orders keep the product's pcs/bundle. Quotation checkouts force bundlePieces = 1
+      // and store quantity already in pieces — do not multiply those again.
+      const bundledOrder = lineBundle > 1 || (productBundle > 1 && lineBundle === productBundle);
+      const postedPieces = bundledOrder
+        ? units * productBundle
+        : storedPieces > 0
+          ? storedPieces
+          : units;
+
+      if (storedPieces > 0 && storedPieces !== postedPieces) {
+        this.logger.warn(
+          `Posting ${postedPieces} pcs for ${line.sku} (order had totalPieces=${storedPieces}, ` +
+            `${units} units × ${productBundle} pcs/bundle)`,
+        );
+      }
+
+      return {
+        ...line,
+        bundlePieces: bundledOrder ? productBundle : lineBundle,
+        totalPieces: postedPieces,
+        postedPieces,
+      };
+    });
+  }
+
+  private piecesBySku(lines: Array<OrderLine & { postedPieces: number }>): Map<string, number> {
     const bySku = new Map<string, number>();
     for (const line of lines) {
-      const pieces = Math.max(0, Math.round(Number(line.totalPieces) || 0));
+      const pieces = Math.max(0, Math.round(Number(line.postedPieces) || 0));
       if (pieces < 1) continue;
       const sku = String(line.sku).trim();
       bySku.set(sku, (bySku.get(sku) ?? 0) + pieces);
@@ -222,21 +275,25 @@ export class B2bStockService {
     const source = this.registry.source(databaseKey);
     const db = await this.registry.database(databaseKey);
     const storeId = await this.resolveStore(db, source);
+    const postedLines = await this.linesWithPostedPieces(db, lines);
 
     const customer = await this.upsertCustomer(db, order);
-    const bill = await this.postBill(db, storeId, order, databaseKey, lines, customer);
+    const bill = await this.postBill(db, storeId, order, databaseKey, postedLines, customer);
 
     const note = bill.invoiceNo;
     const eventId = this.billEventId(order, databaseKey);
-    for (const [sku, pieces] of this.piecesBySku(lines)) {
+    for (const [sku, pieces] of this.piecesBySku(postedLines)) {
       await this.appendLedger(db, this.storeLedgerIdentity(STORE_INVOICE_POSTED, eventId, sku, storeId), -pieces, note);
     }
+    // Colour-tracked lines also come out of their colour's stock (idempotent per order, SKU and colour).
+    await this.colourStock.deductForOrder(databaseKey, order.orderNo, postedLines);
   }
 
   private async restockDatabase(order: OrderDoc, databaseKey: string, lines: OrderLine[]) {
     const source = this.registry.source(databaseKey);
     const db = await this.registry.database(databaseKey);
     const storeId = await this.resolveStore(db, source);
+    const postedLines = await this.linesWithPostedPieces(db, lines);
     const eventId = this.billEventId(order, databaseKey);
 
     const invoices = db.collection(STORE_INVOICES);
@@ -244,7 +301,7 @@ export class B2bStockService {
     const note = String(existing?.invoiceNo ?? order.orderNo);
 
     const deleteEventId = `b2b-order-cancel:${order.orderNo}:${databaseKey}`;
-    for (const [sku, pieces] of this.piecesBySku(lines)) {
+    for (const [sku, pieces] of this.piecesBySku(postedLines)) {
       await this.appendLedger(
         db,
         this.storeLedgerIdentity(STORE_INVOICE_DELETED, deleteEventId, sku, storeId),
@@ -253,6 +310,7 @@ export class B2bStockService {
       );
     }
     if (existing) await invoices.deleteOne({ sourceEventId: eventId });
+    await this.colourStock.restockForOrder(databaseKey, order.orderNo, postedLines);
   }
 
   private storeLedgerIdentity(sourceType: string, sourceId: string, sku: string, storeId: string): Document {
@@ -388,7 +446,11 @@ export class B2bStockService {
     let sgstTotal = 0;
     let igstTotal = 0;
     const billLines = lines.map((line, index) => {
-      const pieces = Math.max(1, Math.round(Number(line.totalPieces) || 1));
+      // Central bills are always in pieces (bundles already converted on the order line).
+      const pieces = Math.max(
+        1,
+        Math.round(Number((line as OrderLine & { postedPieces?: number }).postedPieces) || Number(line.totalPieces) || 1),
+      );
       const amount = round2(Number(line.amount) || 0);
       const cgstAmount = round2((amount * cgstPercent) / 100);
       const sgstAmount = round2((amount * sgstPercent) / 100);
@@ -496,6 +558,12 @@ export class B2bStockService {
       source: 'b2b-storefront',
     };
   }
+}
+
+function normalizeBundlePieces(value: unknown) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(10_000, n);
 }
 
 function round2(value: number): number {

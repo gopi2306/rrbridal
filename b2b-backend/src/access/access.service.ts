@@ -64,6 +64,8 @@ type SettingsDoc = {
   bankDetails?: BankDetails;
   invoiceProfile?: InvoiceProfile;
   quotationNotifyEmail?: string;
+  /** When false, cart quotation / discount requests are hidden and rejected. Default true. */
+  quotationsEnabled?: boolean;
   minOrderAmount?: number;
   quotationCtaNote?: string;
   updatedAt: Date;
@@ -418,10 +420,11 @@ export class AccessService {
         process.env.QUOTATION_NOTIFY_EMAIL?.trim().toLowerCase() ||
         process.env.ADMIN_EMAIL?.trim().toLowerCase() ||
         '',
+      quotationsEnabled: settings?.quotationsEnabled !== false,
       minOrderAmount: Math.max(0, Number(settings?.minOrderAmount ?? 0) || 0),
       quotationCtaNote:
         settings?.quotationCtaNote?.trim() ||
-        'You can request a quotation and ask for offers once your cart meets the minimum amount.',
+        'Ask for a discount or note any enquiry. Our team will reply with an offer on this quotation.',
     };
   }
 
@@ -433,6 +436,7 @@ export class AccessService {
       whatsappNumbers: settings.whatsappNumbers.filter((item) => item.enabled),
       applyGst: settings.invoiceProfile?.applyGst ?? true,
       gstRate: settings.invoiceProfile?.gstRate ?? 5,
+      quotationsEnabled: settings.quotationsEnabled,
       minOrderAmount: settings.minOrderAmount,
       quotationCtaNote: settings.quotationCtaNote,
     };
@@ -450,6 +454,7 @@ export class AccessService {
     bankDetails?: Partial<BankDetails>;
     invoiceProfile?: Partial<InvoiceProfile>;
     quotationNotifyEmail?: string;
+    quotationsEnabled?: boolean;
     minOrderAmount?: number;
     quotationCtaNote?: string;
   }) {
@@ -486,6 +491,8 @@ export class AccessService {
     if (quotationNotifyEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(quotationNotifyEmail)) {
       throw new BadRequestException('Enter a valid quotation notification email');
     }
+    const quotationsEnabled =
+      patch.quotationsEnabled != null ? Boolean(patch.quotationsEnabled) : current.quotationsEnabled;
     const minOrderAmount =
       patch.minOrderAmount != null
         ? Math.max(0, Math.round(Number(patch.minOrderAmount) || 0))
@@ -506,6 +513,7 @@ export class AccessService {
           bankDetails,
           invoiceProfile,
           quotationNotifyEmail,
+          quotationsEnabled,
           minOrderAmount,
           quotationCtaNote,
           updatedAt: now,
@@ -522,6 +530,7 @@ export class AccessService {
       bankDetails,
       invoiceProfile,
       quotationNotifyEmail,
+      quotationsEnabled,
       minOrderAmount,
       quotationCtaNote,
     };

@@ -60,8 +60,8 @@ export function CartPage() {
     )
     if (outOfStock.length > 0) {
       const items = outOfStock.map((l) => ({
-        id: l.product.id,
-        name: l.product.name,
+        id: l.lineKey,
+        name: l.colourName ? `${l.product.name} (${l.colourName})` : l.product.name,
         sku: l.product.sku,
       }))
       removeCartLines(items.map((i) => i.id))
@@ -192,6 +192,16 @@ export function CartPage() {
   const gstAmount = applyGst && gstRate > 0 ? Math.round((subtotal * (gstRate / 100) + Number.EPSILON) * 100) / 100 : 0
   const grandTotal = Math.round((subtotal + gstAmount + Number.EPSILON) * 100) / 100
   const totalSave = lines.reduce((sum, { product, quantity }) => sum + getLineSave(product, quantity), 0)
+  // One card per product; its colours are rows inside the card.
+  const groupByProduct = (group: typeof lines) => {
+    const byProduct = new Map<string, typeof lines>()
+    for (const line of group) {
+      const current = byProduct.get(line.product.id) ?? []
+      current.push(line)
+      byProduct.set(line.product.id, current)
+    }
+    return [...byProduct.values()]
+  }
   const groups = useMemo(() => {
     const grouped = new Map<string, typeof lines>()
     lines.forEach((line) => {
@@ -203,8 +213,8 @@ export function CartPage() {
   }, [lines])
   const whatsappLines = useMemo(
     () =>
-      lines.map(({ product, quantity }) => ({
-        name: product.name,
+      lines.map(({ product, quantity, colourName }) => ({
+        name: colourName ? `${product.name} - ${colourName}` : product.name,
         quantity,
         price: product.price,
         slug: productPath(product),
@@ -215,8 +225,8 @@ export function CartPage() {
   const stockIssues = useMemo(
     () =>
       lines
-        .map(({ product, quantity }) => ({
-          id: product.id,
+        .map(({ product, quantity, lineKey }) => ({
+          id: lineKey,
           error: cartLineStockError(quantity, product),
         }))
         .filter((item): item is { id: string; error: string } => Boolean(item.error)),
@@ -227,9 +237,11 @@ export function CartPage() {
     () => new Map(stockIssues.map((item) => [item.id, item.error])),
     [stockIssues],
   )
+  const quotationsEnabled = siteContact.quotationsEnabled !== false
   const minOrderAmount = siteContact.minOrderAmount ?? 0
   const quotationCtaNote = siteContact.quotationCtaNote || ''
-  const quoteEligible = minOrderAmount <= 0 || subtotal >= minOrderAmount
+  const quoteEligible =
+    quotationsEnabled && (minOrderAmount <= 0 || subtotal >= minOrderAmount)
 
   const submitQuotationRequest = async () => {
     if (!profile || lines.length === 0 || cartBlocked || !quoteEligible) return
@@ -238,9 +250,10 @@ export function CartPage() {
     try {
       await createEnquiryQuotation({
         retailer: profile,
-        lines: lines.map(({ product, quantity }) => ({
+        lines: lines.map(({ product, quantity, colourId }) => ({
           databaseKey: product.databaseKey,
           productId: product.productId,
+          ...(colourId ? { colourId } : {}),
           quantity,
         })),
         note: requestNote.trim() || note.trim() || undefined,
@@ -277,10 +290,12 @@ export function CartPage() {
           pincode: shippingAddress.pincode.trim(),
           gstin: shippingAddress.gstin.trim() || undefined,
         },
-        lines: lines.map(({ product, quantity }) => ({
+        // Order API takes bundles (or pieces when unbundled); the cart stores pieces.
+        lines: lines.map(({ product, quantity, colourId }) => ({
           databaseKey: product.databaseKey,
           productId: product.productId,
-          quantity,
+          ...(colourId ? { colourId } : {}),
+          quantity: piecesToOrderUnits(quantity, product),
         })),
         note: note.trim() || undefined,
       })
@@ -347,10 +362,19 @@ export function CartPage() {
       <BreadcrumbBar items={[{ label: 'Home', href: '/' }, { label: 'Cart' }]} />
 
       <section className="mx-auto max-w-4xl page-x py-12 md:py-16">
+        <button
+          type="button"
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/readymade'))}
+          className="mb-5 inline-flex items-center gap-1.5 text-sm text-ink-muted transition-colors hover:text-brand"
+        >
+          <span aria-hidden="true">←</span> Continue shopping
+        </button>
         <h1 className="font-display text-3xl font-semibold text-ink sm:text-4xl">Your cart</h1>
         <p className="mt-2 text-sm text-ink-muted">
-          Pay online for an immediate order, or request a quotation for our team to review and
-          reply.
+          Pay online for an immediate order
+          {quotationsEnabled
+            ? ', or request a quotation to ask for a discount or raise an enquiry — our team will reply with an offer.'
+            : '.'}
         </p>
 
         {lines.length === 0 ? (
@@ -367,93 +391,132 @@ export function CartPage() {
                 <section key={group[0].product.databaseKey}>
                   <h2 className="mb-3 font-display text-xl text-ink">{group[0].product.databaseLabel}</h2>
                   <ul className="space-y-4">
-                    {group.map(({ product, quantity }) => {
-                      const stockError = stockIssueById.get(product.id)
+                    {groupByProduct(group).map((lines) => {
+                      const { product } = lines[0]
                       const bundled = isBundledProduct(product)
-                      const orderUnits = piecesToOrderUnits(quantity, product)
-                      const overrunNote = bundled
-                        ? formatBundleStockOverrunNote(orderUnits, product)
-                        : null
+                      const hasError = lines.some((line) => stockIssueById.get(line.lineKey))
+                      const totalPieces = lines.reduce((sum, line) => sum + line.quantity, 0)
+                      const totalPrice = lines.reduce((sum, line) => sum + (line.product.price ?? 0) * line.quantity, 0)
+                      const totalSave = lines.reduce((sum, line) => sum + getLineSave(line.product, line.quantity), 0)
+                      const coloured = lines.some((line) => line.colourId)
                       return (
                         <li
                           key={product.id}
-                          className={`flex flex-col gap-4 rounded-2xl border bg-surface p-4 sm:flex-row sm:items-center ${
-                            stockError ? 'border-red-200' : 'border-ink/8'
-                          }`}
+                          className={`rounded-2xl border bg-surface p-4 ${hasError ? 'border-red-200' : 'border-ink/8'}`}
                         >
-                          <img
-                            src={getProductImage(product)}
-                            alt={product.name}
-                            className="h-24 w-20 shrink-0 rounded-xl object-cover"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <Link
-                              to={productPath(product)}
-                              className="font-display text-lg font-medium text-ink hover:text-brand"
-                            >
-                              {titleCase(product.name)}
-                            </Link>
-                            <p className="text-sm text-ink-muted">
-                              {formatMinOrderLabel(product)}
-                              {bundled ? ` · ${product.bundlePieces} pcs/bundle` : ' pcs'}
-                            </p>
-                            {pricesVisible && (
-                              <div className="mt-1">
-                                <ProductPrice item={product} visible={pricesVisible} size="sm" />
-                              </div>
-                            )}
-                            <p className="mt-1 text-xs text-ink-faint">
-                              {bundled
-                                ? `${getMaxOrderUnits(product)} bundles available · ${product.stock.total} pieces in stock`
-                                : `${product.stock.total} currently available`}
-                            </p>
-                            {bundled && (
-                              <p className="mt-1 text-xs text-ink-muted">
-                                {formatBundleBreakdown(orderUnits, product)}
-                              </p>
-                            )}
-                            {overrunNote && (
-                              <p className="mt-1 text-xs leading-relaxed text-amber-800/90">
-                                {overrunNote}
-                              </p>
-                            )}
-                            {stockError && <p className="mt-1 text-xs text-red-600">{stockError}</p>}
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <QuantityInput
-                              min={getMinOrderUnits(product)}
-                              max={getMaxOrderUnits(product)}
-                              value={orderUnits}
-                              onChange={(next) =>
-                                updateCartQty(product.id, orderUnitsToPieces(next, product))
-                              }
-                              className="w-20 rounded-xl border border-ink/10 px-3 py-2 text-sm"
-                              aria-label={`${bundled ? 'Bundles' : 'Quantity'} for ${product.name}`}
+                          <div className="flex items-start gap-4">
+                            <img
+                              src={getProductImage(product)}
+                              alt={product.name}
+                              className="h-24 w-20 shrink-0 rounded-xl object-cover"
                             />
-                            <button
-                              type="button"
-                              onClick={() => removeFromCart(product.id)}
-                              className="text-sm text-ink-muted hover:text-brand"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                          <div className="sm:w-28 sm:text-right">
-                            {pricesVisible ? (
-                              <>
-                                <p className="font-semibold tabular-nums text-emerald-700">
-                                  {formatPrice((product.price ?? 0) * quantity)}
-                                </p>
-                                {getLineSave(product, quantity) > 0 && (
-                                  <p className="mt-0.5 text-xs font-medium text-emerald-700">
-                                    {formatYouSave(getLineSave(product, quantity))}
+                            <div className="min-w-0 flex-1">
+                              <Link
+                                to={productPath(product)}
+                                className="block font-display text-lg font-medium leading-snug text-ink hover:text-brand"
+                              >
+                                {titleCase(product.name)}
+                              </Link>
+                              <p className="mt-1 text-sm text-ink-muted">
+                                {formatMinOrderLabel(product)}
+                                {bundled ? ` · ${product.bundlePieces} pcs/bundle` : ' pcs'}
+                              </p>
+                              {pricesVisible && (
+                                <div className="mt-1">
+                                  <ProductPrice item={product} visible={pricesVisible} size="sm" />
+                                </div>
+                              )}
+                            </div>
+                            <div className="shrink-0 text-right">
+                              {pricesVisible ? (
+                                <>
+                                  <p className="font-semibold tabular-nums text-emerald-700">
+                                    {formatPrice(totalPrice)}
                                   </p>
-                                )}
-                              </>
-                            ) : (
-                              <p className="font-semibold text-ink-muted">—</p>
-                            )}
+                                  {totalSave > 0 && (
+                                    <p className="mt-0.5 text-xs font-medium text-emerald-700">
+                                      {formatYouSave(totalSave)}
+                                    </p>
+                                  )}
+                                </>
+                              ) : (
+                                <p className="font-semibold text-ink-muted">—</p>
+                              )}
+                              <p className="mt-0.5 text-xs text-ink-faint">
+                                {totalPieces} pc{totalPieces === 1 ? '' : 's'}
+                                {lines.length > 1 ? ` · ${lines.length} colours` : ''}
+                              </p>
+                            </div>
                           </div>
+
+                          <ul className="mt-4 divide-y divide-ink/[0.07] rounded-xl border border-ink/10">
+                            {lines.map(({ product: lineProduct, quantity, colourId, colourName, lineKey }) => {
+                              const stockError = stockIssueById.get(lineKey)
+                              const orderUnits = piecesToOrderUnits(quantity, lineProduct)
+                              const overrunNote = bundled
+                                ? formatBundleStockOverrunNote(orderUnits, lineProduct)
+                                : null
+                              const hex =
+                                lineProduct.colours?.find((item) => item.colourId === colourId)?.hexCode || '#e7e0d5'
+                              return (
+                                <li
+                                  key={lineKey}
+                                  className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                                >
+                                  <div className="min-w-0">
+                                    {colourId && colourName ? (
+                                      <span className="inline-flex items-center gap-2 text-sm font-medium text-ink">
+                                        <span
+                                          className="h-4 w-4 shrink-0 rounded-full ring-1 ring-ink/25"
+                                          style={{ backgroundColor: hex }}
+                                          aria-hidden="true"
+                                        />
+                                        {titleCase(colourName)}
+                                      </span>
+                                    ) : (
+                                      coloured && <span className="text-sm text-ink-muted">No colour</span>
+                                    )}
+                                    <p className="mt-0.5 text-xs text-ink-faint">
+                                      {bundled
+                                        ? `${getMaxOrderUnits(lineProduct)} bundles available · ${lineProduct.stock.total} pieces in stock`
+                                        : `${lineProduct.stock.total} currently available`}
+                                    </p>
+                                    {bundled && (
+                                      <p className="mt-0.5 text-xs text-ink-muted">
+                                        {formatBundleBreakdown(orderUnits, lineProduct)}
+                                      </p>
+                                    )}
+                                    {overrunNote && (
+                                      <p className="mt-0.5 text-xs leading-relaxed text-amber-800/90">{overrunNote}</p>
+                                    )}
+                                    {stockError && <p className="mt-0.5 text-xs text-red-600">{stockError}</p>}
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-3">
+                                    <QuantityInput
+                                      min={getMinOrderUnits(lineProduct)}
+                                      max={getMaxOrderUnits(lineProduct)}
+                                      value={orderUnits}
+                                      onChange={(next) =>
+                                        updateCartQty(lineKey, orderUnitsToPieces(next, lineProduct))
+                                      }
+                                      className="w-20 rounded-xl border border-ink/10 px-3 py-2 text-sm"
+                                      aria-label={`${bundled ? 'Bundles' : 'Quantity'} for ${lineProduct.name}${colourName ? ` (${colourName})` : ''}`}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => removeFromCart(lineKey)}
+                                      className="text-sm text-ink-muted hover:text-brand"
+                                    >
+                                      Remove
+                                    </button>
+                                    <p className="w-24 text-right text-sm font-medium tabular-nums text-ink">
+                                      {pricesVisible ? formatPrice((lineProduct.price ?? 0) * quantity) : '—'}
+                                    </p>
+                                  </div>
+                                </li>
+                              )
+                            })}
+                          </ul>
                         </li>
                       )
                     })}
@@ -640,23 +703,26 @@ export function CartPage() {
                   </button>
                 )}
 
-                {quoteEligible ? (
-                  <Button
-                    onClick={() => {
-                      setRequestNote(note)
-                      setRequestModalOpen(true)
-                    }}
-                    disabled={!profile || submitting || paying || cartBlocked}
-                    variant="ghost"
-                    className="w-full sm:w-auto"
-                  >
-                    Request Quotation
-                  </Button>
-                ) : (
-                  <p className="w-full text-xs text-ink-muted">
-                    Quotations available from {formatPrice(minOrderAmount)}. Add more to request a quote / offer.
-                  </p>
-                )}
+                {quotationsEnabled ? (
+                  quoteEligible ? (
+                    <Button
+                      onClick={() => {
+                        setRequestNote(note)
+                        setRequestModalOpen(true)
+                      }}
+                      disabled={!profile || submitting || paying || cartBlocked}
+                      variant="ghost"
+                      className="w-full sm:w-auto"
+                    >
+                      Request Quotation
+                    </Button>
+                  ) : (
+                    <p className="w-full text-xs text-ink-muted">
+                      Quotations available from {formatPrice(minOrderAmount)}. Add more to ask for a
+                      discount or send an enquiry.
+                    </p>
+                  )
+                ) : null}
                 {quoteEligible && quotationCtaNote && (
                   <p className="w-full text-xs text-ink-faint -mt-1">{quotationCtaNote}</p>
                 )}
@@ -712,12 +778,13 @@ export function CartPage() {
           >
             <h2 className="font-accent text-2xl font-semibold text-ink">Request quotation</h2>
             <p className="mt-2 text-sm text-ink-muted">
-              Send your cart for a wholesale quote. You can ask for offers below. Track progress under My Enquiries.
+              Send your cart with what you need — a discount, a price check, or any enquiry. Our team
+              replies with an offer on this quotation. Track it under My Enquiries.
             </p>
             <textarea
               value={requestNote}
               onChange={(event) => setRequestNote(event.target.value)}
-              placeholder="Optional: ask for an offer, colour preference, delivery need…"
+              placeholder="What do you need? e.g. ask for a discount, colour preference, delivery date…"
               className="mt-4 min-h-28 w-full rounded-xl border border-ink/10 bg-canvas px-4 py-3 text-sm text-ink"
             />
             <p className="mt-2 text-xs text-ink-faint">

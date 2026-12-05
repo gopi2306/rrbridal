@@ -86,6 +86,7 @@ export function AdminSettingsPage() {
   const [bankDetails, setBankDetails] = useState<BankDetailsForm>(emptyBank)
   const [invoiceProfile, setInvoiceProfile] = useState<InvoiceProfileForm>(defaultInvoiceProfile)
   const [quotationNotifyEmail, setQuotationNotifyEmail] = useState('')
+  const [quotationsEnabled, setQuotationsEnabled] = useState(true)
   const [minOrderAmount, setMinOrderAmount] = useState(0)
   const [quotationCtaNote, setQuotationCtaNote] = useState('')
   const [sessionSaved, setSessionSaved] = useState('')
@@ -155,6 +156,7 @@ export function AdminSettingsPage() {
         })
       }
       setQuotationNotifyEmail(result.quotationNotifyEmail || '')
+      setQuotationsEnabled(result.quotationsEnabled !== false)
       setMinOrderAmount(Number(result.minOrderAmount) || 0)
       setQuotationCtaNote(result.quotationCtaNote || '')
     })
@@ -265,6 +267,7 @@ export function AdminSettingsPage() {
           branch: bankDetails.branch.trim(),
         },
         quotationNotifyEmail: email,
+        quotationsEnabled,
         minOrderAmount: Math.max(0, Math.round(Number(minOrderAmount) || 0)),
         quotationCtaNote: quotationCtaNote.trim(),
       })
@@ -276,8 +279,14 @@ export function AdminSettingsPage() {
         branch: result.bankDetails.branch,
       })
       setQuotationNotifyEmail(result.quotationNotifyEmail || '')
+      setQuotationsEnabled(result.quotationsEnabled !== false)
       setMinOrderAmount(Number(result.minOrderAmount) || 0)
       setQuotationCtaNote(result.quotationCtaNote || '')
+      setSiteContact({
+        quotationsEnabled: result.quotationsEnabled !== false,
+        minOrderAmount: Number(result.minOrderAmount) || 0,
+        quotationCtaNote: result.quotationCtaNote || '',
+      })
       setQuoteSaved('Saved. Quotation settings, bank details, and notify email updated.')
     } catch (reason) {
       setQuoteError(reason instanceof Error ? reason.message : 'Unable to save quotation settings.')
@@ -519,9 +528,24 @@ export function AdminSettingsPage() {
         <AdminPanel className="p-6 sm:p-7 lg:col-span-2">
           <h2 className="font-accent text-xl font-semibold text-ink">Quotation & bank details</h2>
           <p className="mt-1 text-sm text-ink-muted">
-            GST quotations and Tax Invoices include these bank details for NEFT/RTGS payments.
+            Customers request a quotation to ask for a discount or raise an enquiry; you reply with an
+            offer or decline. Bank details appear on GST quote PDFs and tax invoices.
           </p>
           <form onSubmit={onSaveQuote} className="mt-6 grid gap-4 sm:grid-cols-2" noValidate>
+            <label className="flex items-start gap-3 rounded-2xl border border-ink/10 bg-canvas-warm/40 px-4 py-3 text-sm text-ink sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={quotationsEnabled}
+                onChange={(event) => setQuotationsEnabled(event.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                <span className="font-medium">Enable quotation requests on the cart</span>
+                <span className="mt-1 block text-xs font-normal text-ink-faint">
+                  When off, “Request Quotation” is hidden. Pay Online and WhatsApp stay available.
+                </span>
+              </span>
+            </label>
             <label className="block text-sm font-medium text-ink">
               Account name
               <AdminInput
@@ -589,7 +613,8 @@ export function AdminSettingsPage() {
                 className="mt-2 w-full"
               />
               <span className="mt-1.5 block text-xs font-normal text-ink-faint">
-                Request Quotation shows on cart only when subtotal reaches this amount. Pay Online is unchanged.
+                When quotations are enabled, Request Quotation shows only once the cart reaches this
+                amount. Use 0 for no minimum. Pay Online is unchanged.
               </span>
             </label>
             <label className="block text-sm font-medium text-ink">
@@ -598,8 +623,9 @@ export function AdminSettingsPage() {
                 maxLength={280}
                 value={quotationCtaNote}
                 onChange={(event) => setQuotationCtaNote(event.target.value)}
-                placeholder="You can request offers once the minimum is met."
+                placeholder="Ask for a discount or note any enquiry…"
                 className="mt-2 w-full"
+                disabled={!quotationsEnabled}
               />
             </label>
             <label className="block text-sm font-medium text-ink sm:col-span-2">

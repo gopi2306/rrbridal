@@ -36,6 +36,17 @@ export interface Category {
   children: NavChild[];
 }
 
+/** Colour-wise stock for a product. Empty/absent when the product is not tracked by colour. */
+export interface StorefrontColour {
+  colourId: string
+  code: string
+  name: string
+  hexCode: string
+  qtyPieces: number
+  /** Whole bundles (or pieces when bundlePieces is 1) this colour can still supply. */
+  availableBundles: number
+}
+
 export interface StorefrontOffer {
   id: string
   databaseKey: string
@@ -53,6 +64,8 @@ export interface StorefrontOffer {
   minBundles: number
   /** Available order units in bundles (or pieces when bundlePieces is 1). */
   availableBundles: number
+  /** Colour-wise stock. When non-empty, a colour must be picked to order this product. */
+  colours?: StorefrontColour[]
   category: { key: string; name: string }
   subCategory: { key?: string; name: string } | string | null
   images: string[]

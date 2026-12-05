@@ -69,6 +69,7 @@ export class OrderService {
           databaseKey: line.databaseKey || 'quote',
           name: line.name,
           sku: line.sku,
+          ...(line.colourId ? { colourId: line.colourId, colourName: line.colourName } : {}),
           hsn: '6204',
           quantity: line.quantity,
           bundlePieces: 1,
@@ -104,14 +105,42 @@ export class OrderService {
             `Only ${offer.availableBundles} ${unitLabel} of ${offer.name} are available; reduce the quantity`,
           );
         }
+        // Colour-tracked products must be ordered per colour, against that colour's stock.
+        let colour: { colourId: string; colourName: string } | null = null;
+        if (offer.colours.length > 0) {
+          const picked = offer.colours.find((candidate) => candidate.colourId === item.colourId?.trim());
+          if (!item.colourId?.trim()) {
+            throw new BadRequestException(`Select a colour for ${offer.name}`);
+          }
+          if (!picked) {
+            throw new BadRequestException(`That colour is not available for ${offer.name}`);
+          }
+          const colourKey = `${stockKey}:${picked.colourId}`;
+          const colourRequested = (requestedUnits.get(colourKey) ?? 0) + item.quantity;
+          requestedUnits.set(colourKey, colourRequested);
+          if (picked.availableBundles <= 0) {
+            throw new BadRequestException(`${offer.name} in ${picked.name} is out of stock`);
+          }
+          if (colourRequested > picked.availableBundles) {
+            throw new BadRequestException(
+              `Only ${picked.availableBundles} ${unitLabel} of ${offer.name} in ${picked.name} are available; reduce the quantity`,
+            );
+          }
+          colour = { colourId: picked.colourId, colourName: picked.name };
+        }
+
         const unitPrice = offer.price ?? 0;
         if (unitPrice <= 0) {
           throw new BadRequestException(`Product ${offer.name} does not have a valid wholesale price`);
         }
 
+        // quantity = order units (bundles, or pieces when unbundled). Central stock is always pieces.
         const bundlePieces = offer.bundlePieces > 0 ? offer.bundlePieces : 1;
-        const totalPieces = item.quantity * bundlePieces;
-        const amount = Math.round((item.quantity * unitPrice + Number.EPSILON) * 100) / 100;
+        const units = Math.round(Number(item.quantity) || 0);
+        if (units < 1) continue;
+        const totalPieces = units * bundlePieces;
+        // Storefront price is per piece; charge for every piece in the ordered bundles.
+        const amount = Math.round((totalPieces * unitPrice + Number.EPSILON) * 100) / 100;
         subtotal += amount;
 
         const hsn = offer.specifications?.['HSN'] || offer.specifications?.['hsn'] || '6204';
@@ -119,10 +148,11 @@ export class OrderService {
         orderLines.push({
           productId: offer.productId,
           databaseKey: item.databaseKey,
-          name: offer.name,
+          name: colour ? `${offer.name} - ${colour.colourName}` : offer.name,
           sku: offer.sku,
+          ...(colour ? { colourId: colour.colourId, colourName: colour.colourName } : {}),
           hsn,
-          quantity: item.quantity,
+          quantity: units,
           bundlePieces,
           totalPieces,
           unitPrice,
@@ -686,7 +716,11 @@ export class OrderService {
           hsn: l.hsn,
           quantity: l.quantity,
           mrp: l.mrp,
-          rate: l.unitPrice,
+          // Invoice shows bundles; rate is the price of one bundle (piece price × pcs/bundle).
+          rate:
+            l.bundlePieces > 1
+              ? Math.round((l.unitPrice * l.bundlePieces + Number.EPSILON) * 100) / 100
+              : l.unitPrice,
           per: l.bundlePieces > 1 ? 'BND' : 'NOS',
           amount: l.amount,
         })),
@@ -952,7 +986,10 @@ export class OrderService {
             hsn: l.hsn,
             quantity: l.quantity,
             mrp: l.mrp,
-            rate: l.unitPrice,
+            rate:
+              l.bundlePieces > 1
+                ? Math.round((l.unitPrice * l.bundlePieces + Number.EPSILON) * 100) / 100
+                : l.unitPrice,
             per: l.bundlePieces > 1 ? 'BND' : 'NOS',
             amount: l.amount,
           })),

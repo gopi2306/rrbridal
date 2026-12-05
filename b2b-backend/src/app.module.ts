@@ -29,6 +29,9 @@ import { PaymentReceiptService } from './invoice/payment-receipt.service';
 import { OrderService } from './order/order.service';
 import { OrderController } from './order/order.controller';
 import { B2bStockService } from './stock/b2b-stock.service';
+import { ColourStockService } from './stock/colour-stock.service';
+import { AdminColourInventoryService } from './access/admin-colour-inventory.service';
+import { AdminColourInventoryController } from './access/admin-colour-inventory.controller';
 
 const publicPath = join(process.cwd(), 'public');
 const serveFrontend = existsSync(join(publicPath, 'index.html'));
@@ -50,6 +53,7 @@ const serveFrontend = existsSync(join(publicPath, 'index.html'));
     StorefrontContentController,
     StorefrontController,
     AdminPortalController,
+    AdminColourInventoryController,
     AdminContentController,
     ContentMediaController,
     BusinessController,
@@ -62,6 +66,8 @@ const serveFrontend = existsSync(join(publicPath, 'index.html'));
     AccessService,
     ContentService,
     B2bStockService,
+    ColourStockService,
+    AdminColourInventoryService,
     AdminCatalogueService,
     BusinessService,
     QuotationService,

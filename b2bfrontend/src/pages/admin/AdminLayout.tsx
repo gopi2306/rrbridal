@@ -5,6 +5,7 @@ import { adminLogout, adminMe, type StaffRole } from '@/lib/api'
 const NAV = [
   { to: '/admin', label: 'Access', hint: 'Requests & approvals' },
   { to: '/admin/catalogue', label: 'Catalogue', hint: 'Publish to storefront' },
+  { to: '/admin/colour-inventory', label: 'Colour Inventory', hint: 'Stock by colour' },
   { to: '/admin/content', label: 'Content', hint: 'Homepage & about' },
   { to: '/admin/enquiries', label: 'Enquiries', hint: 'Store-wise logs' },
   { to: '/admin/quotations', label: 'Quotations', hint: 'GST quote PDFs' },
@@ -14,9 +15,9 @@ const NAV = [
 ]
 
 const ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
-  admin: ['/admin', '/admin/catalogue', '/admin/content', '/admin/enquiries', '/admin/quotations', '/admin/orders', '/admin/staff', '/admin/settings'],
+  admin: ['/admin', '/admin/catalogue', '/admin/colour-inventory', '/admin/content', '/admin/enquiries', '/admin/quotations', '/admin/orders', '/admin/staff', '/admin/settings'],
   order_manager: ['/admin', '/admin/enquiries', '/admin/quotations', '/admin/orders'],
-  catalogue_manager: ['/admin/catalogue', '/admin/content'],
+  catalogue_manager: ['/admin/catalogue', '/admin/colour-inventory', '/admin/content'],
   sales_staff: ['/admin/catalogue', '/admin/enquiries', '/admin/quotations', '/admin/orders'],
 }
 

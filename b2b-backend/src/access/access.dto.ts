@@ -228,6 +228,11 @@ export class UpdateSettingsDto {
   @IsEmail()
   quotationNotifyEmail?: string;
 
+  /** When false, customers cannot send quotation / discount requests from the cart. */
+  @IsOptional()
+  @IsBoolean()
+  quotationsEnabled?: boolean;
+
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
@@ -316,6 +321,151 @@ export class BulkUpdateBundlePiecesDto {
   @ValidateNested({ each: true })
   @Type(() => BundleBulkItemDto)
   items!: BundleBulkItemDto[];
+}
+
+// ── Colour inventory ──
+
+export class ColourInventoryQueryDto {
+  @IsString()
+  databaseKey!: string;
+
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @IsOptional()
+  @IsString()
+  colourId?: string;
+
+  /** `mapped` = SKUs with colour stock, `unmapped` = SKUs not mapped to colours yet. */
+  @IsOptional()
+  @IsIn(['all', 'mapped', 'unmapped'])
+  mapping?: 'all' | 'mapped' | 'unmapped';
+
+  /** `in_stock` = only SKUs that have real stock at the B2B stock location. */
+  @IsOptional()
+  @IsIn(['all', 'in_stock'])
+  stock?: 'all' | 'in_stock';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 40;
+}
+
+export class CreateColourDto {
+  @IsString()
+  databaseKey!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(60)
+  name!: string;
+
+  @IsOptional()
+  @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'hexCode must look like #aabbcc' })
+  hexCode?: string;
+}
+
+export class ColourInventoryQuantityDto {
+  @IsString()
+  colourId!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10_000_000)
+  qtyPieces!: number;
+}
+
+export class SetColourInventoryDto {
+  @IsString()
+  databaseKey!: string;
+
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => ColourInventoryQuantityDto)
+  items!: ColourInventoryQuantityDto[];
+}
+
+export class AdjustColourInventoryDto {
+  @IsString()
+  databaseKey!: string;
+
+  @IsString()
+  productId!: string;
+
+  @IsString()
+  colourId!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(-10_000_000)
+  @Max(10_000_000)
+  delta!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+}
+
+export class ColourInventoryMovementsQueryDto {
+  @IsString()
+  databaseKey!: string;
+
+  @IsOptional()
+  @IsString()
+  sku?: string;
+
+  @IsOptional()
+  @IsString()
+  colourId?: string;
+}
+
+export class ColourInventoryImportItemDto {
+  @IsString()
+  sku!: string;
+
+  @IsString()
+  colour!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10_000_000)
+  quantity!: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  pcsPerBundle?: number;
+}
+
+export class ImportColourInventoryDto {
+  @IsString()
+  databaseKey!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  replaceMissing?: boolean;
+
+  @IsArray()
+  @ArrayMaxSize(20_000)
+  @ValidateNested({ each: true })
+  @Type(() => ColourInventoryImportItemDto)
+  items!: ColourInventoryImportItemDto[];
 }
 
 export class UpdateEnquiryStatusDto {

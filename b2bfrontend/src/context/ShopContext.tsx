@@ -11,11 +11,29 @@ import type { Product } from '@/types'
 import type { RetailerProfile } from '@/types'
 import { useCatalog } from '@/context/CatalogContext'
 import { useAccess } from '@/context/AccessContext'
-import { clampOrderPieces, getMinOrderPieces } from '@/lib/quantity'
+import {
+  cartLineKey,
+  clampOrderPieces,
+  getMinOrderPieces,
+  hasColours,
+  scopeToColour,
+} from '@/lib/quantity'
 
 export interface CartLine {
   id: string
   quantity: number
+  /** Picked colour for colour-tracked products. */
+  colourId?: string
+}
+
+export interface CartProductLine {
+  /** The product scoped to the line's colour: stock and bundles are that colour's. */
+  product: Product
+  quantity: number
+  colourId?: string
+  colourName?: string
+  /** Unique per product and colour; use for remove / quantity updates. */
+  lineKey: string
 }
 
 interface ShopContextValue {
@@ -26,14 +44,15 @@ interface ShopContextValue {
   wishlistCount: number
   saveProfile: (profile: RetailerProfile) => boolean
   clearProfile: () => void
-  addToCart: (product: Product, quantity?: number) => void
-  removeFromCart: (id: string) => void
-  updateCartQty: (id: string, quantity: number) => void
-  removeCartLines: (ids: string[]) => void
+  /** Colour-tracked products need a `colourId`. */
+  addToCart: (product: Product, quantity?: number, colourId?: string) => void
+  removeFromCart: (lineKey: string) => void
+  updateCartQty: (lineKey: string, quantity: number) => void
+  removeCartLines: (lineKeys: string[]) => void
   clearCart: () => void
   toggleWishlist: (id: string) => void
   isInWishlist: (id: string) => boolean
-  getCartProducts: () => { product: Product; quantity: number }[]
+  getCartProducts: () => CartProductLine[]
   notifyOutOfStock: (items: Array<{ id: string; name: string; sku?: string }>) => void
 }
 
@@ -85,22 +104,27 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     const unavailable: Array<{ id: string; name: string; sku?: string }> = []
     for (const line of cart) {
       const product = getProduct(line.id)
+      if (!product) continue
+      const colour = line.colourId ? product.colours?.find((item) => item.colourId === line.colourId) : undefined
+      // A colour-tracked product needs a valid colour (old cart lines have none).
+      const missingColour = hasColours(product) && !colour
+      const scoped = scopeToColour(product, line.colourId)
       if (
-        product &&
-        (product.stock.total <= 0 ||
-          (product.availableBundles != null && product.availableBundles <= 0) ||
-          !product.stock.available)
+        missingColour ||
+        scoped.stock.total <= 0 ||
+        (scoped.availableBundles != null && scoped.availableBundles <= 0) ||
+        !scoped.stock.available
       ) {
         unavailable.push({
-          id: line.id,
-          name: product.name,
+          id: cartLineKey(line.id, line.colourId),
+          name: colour ? `${product.name} (${colour.name})` : product.name,
           sku: product.sku,
         })
       }
     }
     if (unavailable.length > 0) {
-      const removedIds = new Set(unavailable.map((u) => u.id))
-      setCart((prev) => prev.filter((line) => !removedIds.has(line.id)))
+      const removedKeys = new Set(unavailable.map((u) => u.id))
+      setCart((prev) => prev.filter((line) => !removedKeys.has(cartLineKey(line.id, line.colourId))))
       notifyOutOfStock(unavailable)
     }
   }, [catalogLoading, products, getProduct, cart, notifyOutOfStock])
@@ -129,47 +153,58 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     else localStorage.removeItem(PROFILE_KEY)
   }, [profile])
 
-  const addToCart = useCallback((product: Product, quantity = getMinOrderPieces(product)) => {
-    if (
-      product.stock.total <= 0 ||
-      (product.availableBundles != null && product.availableBundles <= 0) ||
-      !product.stock.available
-    ) {
-      notifyOutOfStock([{ id: product.id, name: product.name, sku: product.sku }])
-      return
-    }
-    setCart((prev) => {
-      const existing = prev.find((l) => l.id === product.id)
-      const addQty = clampOrderPieces(quantity, product)
-      if (existing) {
-        const next = clampOrderPieces(existing.quantity + addQty, product)
-        return prev.map((l) => (l.id === product.id ? { ...l, quantity: next } : l))
+  const addToCart = useCallback(
+    (baseProduct: Product, quantity = getMinOrderPieces(baseProduct), colourId?: string) => {
+      const colour = colourId ? baseProduct.colours?.find((item) => item.colourId === colourId) : undefined
+      // Colour-tracked products are ordered per colour.
+      if (hasColours(baseProduct) && !colour) return
+      const product = scopeToColour(baseProduct, colour?.colourId)
+      const label = colour ? `${baseProduct.name} (${colour.name})` : baseProduct.name
+      if (
+        product.stock.total <= 0 ||
+        (product.availableBundles != null && product.availableBundles <= 0) ||
+        !product.stock.available
+      ) {
+        notifyOutOfStock([{ id: cartLineKey(product.id, colour?.colourId), name: label, sku: product.sku }])
+        return
       }
-      return [...prev, { id: product.id, quantity: addQty }]
-    })
-  }, [notifyOutOfStock])
+      setCart((prev) => {
+        const existing = prev.find((l) => l.id === product.id && l.colourId === colour?.colourId)
+        const addQty = clampOrderPieces(quantity, product)
+        if (existing) {
+          const next = clampOrderPieces(existing.quantity + addQty, product)
+          return prev.map((l) => (l === existing ? { ...l, quantity: next } : l))
+        }
+        return [
+          ...prev,
+          { id: product.id, quantity: addQty, ...(colour ? { colourId: colour.colourId } : {}) },
+        ]
+      })
+    },
+    [notifyOutOfStock],
+  )
 
-  const removeFromCart = useCallback((id: string) => {
-    setCart((prev) => prev.filter((l) => l.id !== id))
+  const removeFromCart = useCallback((lineKey: string) => {
+    setCart((prev) => prev.filter((l) => cartLineKey(l.id, l.colourId) !== lineKey))
   }, [])
 
   const updateCartQty = useCallback(
-    (id: string, quantity: number) => {
+    (lineKey: string, quantity: number) => {
       setCart((prev) =>
         prev.map((l) => {
-          if (l.id !== id) return l
-          const product = getProduct(id)
+          if (cartLineKey(l.id, l.colourId) !== lineKey) return l
+          const product = getProduct(l.id)
           if (!product) return { ...l, quantity: Math.max(1, quantity) }
-          return { ...l, quantity: clampOrderPieces(quantity, product) }
+          return { ...l, quantity: clampOrderPieces(quantity, scopeToColour(product, l.colourId)) }
         }),
       )
     },
     [getProduct],
   )
 
-  const removeCartLines = useCallback((ids: string[]) => {
-    const removed = new Set(ids)
-    setCart((prev) => prev.filter((line) => !removed.has(line.id)))
+  const removeCartLines = useCallback((lineKeys: string[]) => {
+    const removed = new Set(lineKeys)
+    setCart((prev) => prev.filter((line) => !removed.has(cartLineKey(line.id, line.colourId))))
   }, [])
 
   const clearCart = useCallback(() => setCart([]), [])
@@ -190,13 +225,21 @@ export function ShopProvider({ children }: { children: ReactNode }) {
 
   const clearProfile = useCallback(() => setProfile(null), [])
 
-  const getCartProducts = useCallback(() => {
+  const getCartProducts = useCallback((): CartProductLine[] => {
     return cart
-      .map((line) => {
+      .map((line): CartProductLine | null => {
         const product = getProduct(line.id)
-        return product ? { product, quantity: line.quantity } : null
+        if (!product) return null
+        const colour = line.colourId ? product.colours?.find((item) => item.colourId === line.colourId) : undefined
+        return {
+          product: scopeToColour(product, line.colourId),
+          quantity: line.quantity,
+          colourId: colour?.colourId,
+          colourName: colour?.name,
+          lineKey: cartLineKey(line.id, line.colourId),
+        }
       })
-      .filter((x): x is { product: Product; quantity: number } => x !== null)
+      .filter((x): x is CartProductLine => x !== null)
   }, [cart, getProduct])
 
   const value = useMemo<ShopContextValue>(

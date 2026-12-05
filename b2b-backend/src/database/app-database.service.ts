@@ -46,6 +46,17 @@ export class AppDatabaseService implements OnModuleInit, OnApplicationShutdown {
       this.db.collection('auth_otps').createIndex({ email: 1, purpose: 1 }),
       this.db.collection('auth_otps').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       this.db.collection('admin_staff').createIndex({ email: 1 }, { unique: true }),
+      this.db
+        .collection('b2b_colour_stock')
+        .createIndex({ databaseKey: 1, sku: 1, colourId: 1 }, { unique: true }),
+      this.db.collection('b2b_colour_stock').createIndex({ databaseKey: 1, productId: 1 }),
+      this.db
+        .collection('b2b_colour_stock_movements')
+        .createIndex({ eventKey: 1 }, { unique: true, partialFilterExpression: { eventKey: { $type: 'string' } } }),
+      this.db
+        .collection('b2b_colour_stock_movements')
+        .createIndex({ databaseKey: 1, sku: 1, colourId: 1, createdAt: -1 }),
+      this.db.collection('b2b_colours').createIndex({ databaseKey: 1, nameKey: 1 }, { unique: true }),
     ]);
   }
 }

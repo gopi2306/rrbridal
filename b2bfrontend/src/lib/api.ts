@@ -123,7 +123,7 @@ export function fetchProduct(databaseKey: string, productId: string, signal?: Ab
 export function submitEnquiry(input: {
   requestId?: string
   retailer: RetailerProfile
-  lines: { databaseKey: string; productId: string; quantity: number }[]
+  lines: { databaseKey: string; productId: string; colourId?: string; quantity: number }[]
   note?: string
 }) {
   return request<EnquiryResponse>('/storefront/enquiries', {
@@ -151,7 +151,7 @@ export type QuotationResult = {
 export function createEnquiryQuotation(input: {
   requestId?: string
   retailer: RetailerProfile
-  lines: { databaseKey: string; productId: string; quantity: number }[]
+  lines: { databaseKey: string; productId: string; colourId?: string; quantity: number }[]
   note?: string
 }) {
   return request<{ quotation: QuotationResult }>('/storefront/enquiries/quotation', {
@@ -245,6 +245,7 @@ export function fetchSiteContact() {
     whatsappNumbers?: { id: string; label: string; number: string; enabled: boolean }[]
     applyGst?: boolean
     gstRate?: number
+    quotationsEnabled?: boolean
     minOrderAmount?: number
     quotationCtaNote?: string
   }>('/storefront/access/contact')
@@ -389,6 +390,7 @@ export function adminSettings() {
     }
     invoiceProfile: InvoiceProfile
     quotationNotifyEmail: string
+    quotationsEnabled: boolean
     minOrderAmount: number
     quotationCtaNote: string
   }>('/admin/settings')
@@ -408,6 +410,7 @@ export function adminUpdateSettings(input: {
   }
   invoiceProfile?: Partial<InvoiceProfile>
   quotationNotifyEmail?: string
+  quotationsEnabled?: boolean
   minOrderAmount?: number
   quotationCtaNote?: string
 }) {
@@ -425,6 +428,7 @@ export function adminUpdateSettings(input: {
     }
     invoiceProfile: InvoiceProfile
     quotationNotifyEmail: string
+    quotationsEnabled: boolean
     minOrderAmount: number
     quotationCtaNote: string
   }>('/admin/settings', {
@@ -580,6 +584,155 @@ export function adminBundleBulkUpdate(
   }>('/admin/catalogue/bundle-bulk', {
     method: 'POST',
     body: JSON.stringify({ databaseKey, items }),
+  })
+}
+
+// ── Colour inventory ──
+
+export type ColourInventoryColour = {
+  colourId: string
+  code: string
+  name: string
+  hexCode: string
+  qtyPieces: number
+  availableBundles: number
+  hasRow: boolean
+}
+
+export type ColourInventoryProduct = {
+  id: string
+  sku: string
+  name: string
+  bundlePieces: number
+  stockPieces: number
+  allocatedPieces: number
+  unallocatedPieces: number
+  tracked: boolean
+  colours: ColourInventoryColour[]
+}
+
+export type ColourInventoryMovement = {
+  id: string
+  sku: string
+  colourId: string
+  colourName: string
+  type: 'adjustment' | 'order' | 'restock'
+  delta: number
+  balanceAfter: number | null
+  orderNo: string | null
+  note: string
+  actor: string
+  createdAt: string
+}
+
+export type ColourInventoryFileRow = {
+  sku: string
+  name: string
+  pcsPerBundle: number
+  colour: string
+  quantity: number
+}
+
+export function adminColourInventory(query: {
+  databaseKey: string
+  search?: string
+  colourId?: string
+  mapping?: 'all' | 'mapped' | 'unmapped'
+  stock?: 'all' | 'in_stock'
+  page?: number
+}) {
+  const params = new URLSearchParams({
+    databaseKey: query.databaseKey,
+    page: String(query.page || 1),
+    limit: '20',
+  })
+  if (query.search) params.set('search', query.search)
+  if (query.colourId) params.set('colourId', query.colourId)
+  if (query.mapping && query.mapping !== 'all') params.set('mapping', query.mapping)
+  if (query.stock && query.stock !== 'all') params.set('stock', query.stock)
+  return request<{
+    databaseKey: string
+    databaseLabel: string
+    colourOptions: { colourId: string; code: string; name: string; hexCode: string }[]
+    total: number
+    page: number
+    totalPages: number
+    data: ColourInventoryProduct[]
+  }>(`/admin/colour-inventory?${params}`)
+}
+
+export function adminColourInventorySet(
+  id: string,
+  databaseKey: string,
+  items: { colourId: string; qtyPieces: number }[],
+) {
+  return request<{ updated: number; unchanged: number; product: ColourInventoryProduct }>(
+    `/admin/colour-inventory/products/${encodeURIComponent(id)}`,
+    { method: 'PUT', body: JSON.stringify({ databaseKey, items }) },
+  )
+}
+
+export function adminColourInventoryAdjust(input: {
+  databaseKey: string
+  productId: string
+  colourId: string
+  delta: number
+  note?: string
+}) {
+  return request<ColourInventoryProduct>('/admin/colour-inventory/adjust', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export function adminColourInventoryMovements(query: {
+  databaseKey: string
+  sku: string
+  colourId?: string
+}) {
+  const params = new URLSearchParams({ databaseKey: query.databaseKey, sku: query.sku })
+  if (query.colourId) params.set('colourId', query.colourId)
+  return request<{ databaseKey: string; data: ColourInventoryMovement[] }>(
+    `/admin/colour-inventory/movements?${params}`,
+  )
+}
+
+export function adminColourInventoryExport(databaseKey: string) {
+  const params = new URLSearchParams({ databaseKey })
+  return request<{
+    databaseKey: string
+    databaseLabel: string
+    total: number
+    data: ColourInventoryFileRow[]
+  }>(`/admin/colour-inventory/export?${params}`)
+}
+
+export function adminColourInventoryImport(
+  databaseKey: string,
+  items: { sku: string; colour: string; quantity: number; pcsPerBundle?: number }[],
+  replaceMissing: boolean,
+) {
+  return request<{
+    databaseKey: string
+    updated: { sku: string; colour: string; quantity: number; previous: number }[]
+    unchanged: { sku: string; colour: string; quantity: number }[]
+    skipped: { sku: string; colour: string; reason: string }[]
+    bundleUpdated: number
+    createdColours: string[]
+  }>('/admin/colour-inventory/import', {
+    method: 'POST',
+    body: JSON.stringify({ databaseKey, items, replaceMissing }),
+  })
+}
+
+export function adminColourInventoryCreateColour(databaseKey: string, name: string, hexCode?: string) {
+  return request<{
+    databaseKey: string
+    created: boolean
+    colour: { colourId: string; code: string; name: string; hexCode: string }
+  }>('/admin/colour-inventory/colours', {
+    method: 'POST',
+    body: JSON.stringify({ databaseKey, name, ...(hexCode ? { hexCode } : {}) }),
   })
 }
 
@@ -798,6 +951,8 @@ export interface CreateRazorpayOrderInput {
   lines: Array<{
     databaseKey: string
     productId: string
+    /** Required for colour-tracked products. */
+    colourId?: string
     quantity: number
   }>
   note?: string

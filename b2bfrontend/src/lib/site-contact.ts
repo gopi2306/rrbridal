@@ -16,6 +16,8 @@ export type SiteContact = {
   whatsappNumbers: WhatsAppNumberOption[]
   applyGst?: boolean
   gstRate?: number
+  /** When false, Request Quotation is hidden on the cart. */
+  quotationsEnabled?: boolean
   minOrderAmount?: number
   quotationCtaNote?: string
 }
@@ -33,9 +35,10 @@ export const DEFAULT_SITE_CONTACT: Required<SiteContact> = {
   ],
   applyGst: true,
   gstRate: 5,
+  quotationsEnabled: true,
   minOrderAmount: 0,
   quotationCtaNote:
-    'You can request a quotation and ask for offers once your cart meets the minimum amount.',
+    'Ask for a discount or note any enquiry. Our team will reply with an offer on this quotation.',
 }
 
 let current: Required<SiteContact> = DEFAULT_SITE_CONTACT
@@ -105,6 +108,10 @@ export function setSiteContact(next: Partial<SiteContact>) {
     DEFAULT_SITE_CONTACT.whatsapp
   const applyGst = next.applyGst ?? current.applyGst ?? DEFAULT_SITE_CONTACT.applyGst
   const gstRate = next.gstRate != null ? Number(next.gstRate) : (current.gstRate ?? DEFAULT_SITE_CONTACT.gstRate)
+  const quotationsEnabled =
+    next.quotationsEnabled != null
+      ? Boolean(next.quotationsEnabled)
+      : (current.quotationsEnabled ?? DEFAULT_SITE_CONTACT.quotationsEnabled)
   const minOrderAmount =
     next.minOrderAmount != null
       ? Math.max(0, Number(next.minOrderAmount) || 0)
@@ -113,7 +120,16 @@ export function setSiteContact(next: Partial<SiteContact>) {
     next.quotationCtaNote != null
       ? next.quotationCtaNote.trim()
       : (current.quotationCtaNote || DEFAULT_SITE_CONTACT.quotationCtaNote)
-  current = { phone, whatsapp, whatsappNumbers, applyGst, gstRate, minOrderAmount, quotationCtaNote }
+  current = {
+    phone,
+    whatsapp,
+    whatsappNumbers,
+    applyGst,
+    gstRate,
+    quotationsEnabled,
+    minOrderAmount,
+    quotationCtaNote,
+  }
   listeners.forEach((listener) => listener())
 }
 
@@ -142,6 +158,7 @@ export function SiteContactProvider({ children }: { children: ReactNode }) {
         whatsappNumbers: next.whatsappNumbers ?? [],
         applyGst: next.applyGst ?? true,
         gstRate: next.gstRate ?? 5,
+        quotationsEnabled: next.quotationsEnabled !== false,
         minOrderAmount: next.minOrderAmount ?? 0,
         quotationCtaNote: next.quotationCtaNote,
       })

@@ -92,6 +92,11 @@ export class StorefrontEnquiryLineDto {
   @IsMongoId()
   productId!: string;
 
+  /** Required when the product has colour-wise stock. */
+  @IsOptional()
+  @IsMongoId()
+  colourId?: string;
+
   @Type(() => Number)
   @IsInt()
   @Min(1)

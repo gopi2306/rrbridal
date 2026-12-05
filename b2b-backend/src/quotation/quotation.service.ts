@@ -31,6 +31,9 @@ export type QuoteLineInput = {
   quantity: number;
   unitPrice: number;
   databaseLabel?: string;
+  /** Colour picked for a colour-tracked product (already part of `name` for display). */
+  colourId?: string;
+  colourName?: string;
 };
 
 export type QuoteRetailer = {
@@ -61,6 +64,8 @@ export type QuotationDoc = {
     databaseLabel?: string;
     databaseKey?: string;
     productId?: string;
+    colourId?: string;
+    colourName?: string;
   }>;
   subtotal: number;
   gstRate: number;
@@ -120,6 +125,7 @@ export class QuotationService {
           databaseLabel: line.databaseLabel,
           databaseKey: line.databaseKey,
           productId: line.productId,
+          ...(line.colourId ? { colourId: line.colourId, colourName: line.colourName } : {}),
         };
       })
       .filter((line) => line.quantity > 0);
@@ -434,6 +440,7 @@ export class QuotationService {
         databaseLabel: base?.databaseLabel,
         databaseKey: base?.databaseKey,
         productId: base?.productId,
+        ...(base?.colourId ? { colourId: base.colourId, colourName: base.colourName } : {}),
       };
     });
     if (input.action === 'approve') {

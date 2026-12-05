@@ -73,6 +73,7 @@ export class AdminPortalController {
       bankDetails: dto.bankDetails,
       invoiceProfile: dto.invoiceProfile,
       quotationNotifyEmail: dto.quotationNotifyEmail,
+      quotationsEnabled: dto.quotationsEnabled,
       minOrderAmount: dto.minOrderAmount,
       quotationCtaNote: dto.quotationCtaNote,
     });
