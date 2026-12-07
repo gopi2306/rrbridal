@@ -47,6 +47,27 @@ export class OrderService {
     return { keyId, keySecret };
   }
 
+  private getRazorpayWebhookSecret() {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim();
+    if (!secret) {
+      throw new BadRequestException('Razorpay webhook secret is not configured on this server');
+    }
+    return secret;
+  }
+
+  private assertWebhookSignature(rawBody: string, signature: string | undefined) {
+    if (!signature || !rawBody) {
+      throw new BadRequestException('Missing Razorpay webhook signature');
+    }
+    const expected = createHmac('sha256', this.getRazorpayWebhookSecret()).update(rawBody).digest('hex');
+    const valid =
+      expected.length === signature.length &&
+      timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+    if (!valid) {
+      throw new BadRequestException('Invalid Razorpay webhook signature');
+    }
+  }
+
   async createRazorpayOrder(dto: CreateRazorpayOrderDto) {
     const { keyId, keySecret } = this.getRazorpayCredentials();
 
@@ -295,7 +316,7 @@ export class OrderService {
   async verifyPayment(dto: VerifyPaymentDto) {
     const { keySecret } = this.getRazorpayCredentials();
 
-    // Verify HMAC SHA-256 signature
+    // Verify checkout HMAC SHA-256 signature (order_id|payment_id)
     const text = `${dto.razorpayOrderId}|${dto.razorpayPaymentId}`;
     const expectedSignature = createHmac('sha256', keySecret).update(text).digest('hex');
 
@@ -308,18 +329,116 @@ export class OrderService {
       throw new BadRequestException('Invalid payment signature from Razorpay');
     }
 
-    // Find order
-    let order = await this.appDb.collection<OrderDoc>('orders').findOne({
-      $or: [
-        { 'payment.orderId': dto.razorpayOrderId },
-        ...(ObjectId.isValid(dto.orderId) ? [{ _id: new ObjectId(dto.orderId) }] : []),
-      ],
-    });
-
+    const order = await this.findOrderByRazorpayIds(dto.razorpayOrderId, dto.orderId);
     if (!order) {
       throw new NotFoundException('Order not found');
     }
 
+    return this.confirmPaidOrder(order, {
+      razorpayPaymentId: dto.razorpayPaymentId,
+      signature: dto.razorpaySignature,
+      source: 'checkout',
+    });
+  }
+
+  /**
+   * Production webhook from Razorpay Dashboard.
+   * URL: POST /api/storefront/orders/razorpay/webhook
+   * Events: payment.captured, order.paid (payment.failed is acknowledged only).
+   */
+  async handleRazorpayWebhook(rawBody: string, signature: string | undefined, eventId?: string) {
+    this.assertWebhookSignature(rawBody, signature);
+
+    let payload: {
+      event?: string;
+      created_at?: number;
+      payload?: {
+        payment?: { entity?: { id?: string; order_id?: string; status?: string } };
+        order?: { entity?: { id?: string } };
+      };
+    };
+    try {
+      payload = JSON.parse(rawBody) as typeof payload;
+    } catch {
+      throw new BadRequestException('Invalid Razorpay webhook JSON');
+    }
+
+    const event = payload.event || '';
+    if (eventId) {
+      this.logger.log(`Razorpay webhook ${event} eventId=${eventId}`);
+    }
+
+    if (event === 'payment.failed') {
+      const failedPayId = payload.payload?.payment?.entity?.id;
+      const failedOrderId = payload.payload?.payment?.entity?.order_id;
+      this.logger.warn(`Razorpay payment.failed pay=${failedPayId} order=${failedOrderId}`);
+      return { received: true, handled: false, event };
+    }
+
+    if (event !== 'payment.captured' && event !== 'order.paid') {
+      return { received: true, handled: false, event };
+    }
+
+    const paymentEntity = payload.payload?.payment?.entity;
+    const razorpayPaymentId = paymentEntity?.id?.trim() || '';
+    const razorpayOrderId =
+      paymentEntity?.order_id?.trim() || payload.payload?.order?.entity?.id?.trim() || '';
+
+    if (!razorpayOrderId || !razorpayPaymentId) {
+      this.logger.warn(`Razorpay webhook ${event} missing payment/order ids`);
+      return { received: true, handled: false, event, reason: 'missing_ids' };
+    }
+
+    const order = await this.findOrderByRazorpayIds(razorpayOrderId);
+    if (!order) {
+      // Not our order (or already purged) — ack so Razorpay stops retrying.
+      this.logger.warn(`Razorpay webhook ${event}: no local order for ${razorpayOrderId}`);
+      return { received: true, handled: false, event, reason: 'order_not_found' };
+    }
+
+    // Fulfil in the background so we can ack within Razorpay's ~5s timeout.
+    // confirmPaidOrder is idempotent when payment.status is already paid.
+    void this.confirmPaidOrder(order, {
+      razorpayPaymentId,
+      signature: signature || '',
+      source: 'webhook',
+      webhookEventId: eventId,
+    }).catch((err) => {
+      this.logger.error(
+        `Razorpay webhook fulfilment failed for ${order.orderNo} (${razorpayOrderId})`,
+        err as Error,
+      );
+    });
+
+    return {
+      received: true,
+      handled: true,
+      event,
+      orderId: String(order._id),
+      orderNo: order.orderNo,
+    };
+  }
+
+  private async findOrderByRazorpayIds(razorpayOrderId: string, internalOrderId?: string) {
+    return this.appDb.collection<OrderDoc>('orders').findOne({
+      $or: [
+        { 'payment.orderId': razorpayOrderId },
+        ...(internalOrderId && ObjectId.isValid(internalOrderId)
+          ? [{ _id: new ObjectId(internalOrderId) }]
+          : []),
+      ],
+    });
+  }
+
+  private async confirmPaidOrder(
+    order: OrderDoc,
+    opts: {
+      razorpayPaymentId: string;
+      signature: string;
+      source: 'checkout' | 'webhook';
+      webhookEventId?: string;
+    },
+  ) {
     // If already verified and receipt generated, return it
     if (order.payment.status === 'paid' && order.receiptFilePath && existsSync(order.receiptFilePath)) {
       return {
@@ -355,7 +474,7 @@ export class OrderService {
       receiptNo,
       orderNo: order.orderNo,
       orderDate: order.createdAt,
-      paymentId: dto.razorpayPaymentId,
+      paymentId: opts.razorpayPaymentId,
       paymentMode: 'Razorpay Online',
       amountPaid: order.grandTotal,
       seller: {
@@ -395,10 +514,13 @@ export class OrderService {
     const now = new Date();
     const updatedPayment = {
       ...order.payment,
-      paymentId: dto.razorpayPaymentId,
-      signature: dto.razorpaySignature,
+      paymentId: opts.razorpayPaymentId,
+      signature: opts.signature,
       paidAt: now,
       status: 'paid' as const,
+      ...(opts.source === 'webhook'
+        ? { confirmedVia: 'webhook' as const, webhookEventId: opts.webhookEventId }
+        : { confirmedVia: 'checkout' as const }),
     };
 
     // Update order in database (status remains 'paid' until admin confirms)
@@ -444,7 +566,7 @@ export class OrderService {
         orderNo: order.orderNo,
         receiptNo,
         grandTotal: order.grandTotal,
-        paymentId: dto.razorpayPaymentId,
+        paymentId: opts.razorpayPaymentId,
         pdfBuffer: receiptResult.buffer,
       });
     } catch (e) {
@@ -458,7 +580,6 @@ export class OrderService {
       new Set([primaryAdminEmail, ...staffNotifyEmails].map((e) => e?.trim().toLowerCase()).filter(Boolean)),
     ) as string[];
 
-    let adminEmailSent = false;
     for (const recipient of adminRecipients) {
       try {
         await this.mail.send(
@@ -467,11 +588,10 @@ export class OrderService {
           `<p>A new order has been paid online by <strong>${order.customer.name}</strong> (${order.customer.phone}).</p>
            <p>Order No: <strong>${order.orderNo}</strong><br/>
            Amount: <strong>₹${order.grandTotal.toLocaleString('en-IN')}</strong><br/>
-           Payment Ref: <strong>${dto.razorpayPaymentId}</strong></p>
+           Payment Ref: <strong>${opts.razorpayPaymentId}</strong></p>
            <p>Please log in to the admin panel to review and confirm this order.</p>`,
           `New order ${order.orderNo} paid by ${order.customer.name} (₹${order.grandTotal}). Review in admin portal.`,
         );
-        adminEmailSent = true;
       } catch (e) {
         this.logger.error(`Failed to notify admin/staff recipient: ${recipient}`, e);
       }

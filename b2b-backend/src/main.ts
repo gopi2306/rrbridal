@@ -7,7 +7,8 @@ import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 
 export async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody required for Razorpay webhook HMAC (X-Razorpay-Signature over the exact bytes).
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   app.setGlobalPrefix('api');
   app.useBodyParser('json', { limit: process.env.B2B_BODY_LIMIT ?? '2mb' });
   app.useBodyParser('urlencoded', { limit: process.env.B2B_BODY_LIMIT ?? '2mb', extended: true });

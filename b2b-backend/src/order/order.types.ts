@@ -38,6 +38,9 @@ export type OrderPayment = {
   amountPaid: number; // in INR
   paidAt?: Date;
   status: 'created' | 'paid' | 'failed' | 'cancelled';
+  /** How payment was confirmed — browser checkout HMAC or Razorpay webhook. */
+  confirmedVia?: 'checkout' | 'webhook';
+  webhookEventId?: string;
 };
 
 /** Per-database result of posting a paid B2B order as a store bill and ledger rows. */

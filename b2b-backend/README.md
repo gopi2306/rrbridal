@@ -55,6 +55,18 @@ All routes use the `/api` prefix.
 - `GET /storefront/categories`
 - `GET /storefront/products/:databaseKey/:productIdOrSku`
 - `POST /storefront/enquiries`
+- `POST /storefront/orders/razorpay/create` — create pending order + Razorpay order
+- `POST /storefront/orders/razorpay/verify` — browser checkout HMAC verify
+- `POST /storefront/orders/razorpay/webhook` — Razorpay Dashboard webhook (`payment.captured` / `order.paid`)
+
+### Razorpay production webhook
+
+1. Deploy with live `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` and a new `RAZORPAY_WEBHOOK_SECRET`.
+2. In **Razorpay Dashboard (Live mode)** → **Account & Settings** → **Webhooks** → **Add New Webhook**.
+3. URL: `https://<your-b2b-host>/api/storefront/orders/razorpay/webhook`
+4. Secret: same value as `RAZORPAY_WEBHOOK_SECRET`.
+5. Active events: `payment.captured`, `order.paid` (optionally `payment.failed` for logging).
+6. Save, then use **Send Test Webhook** to confirm HTTP 200.
 
 The catalog returns separate business-labelled offers when the same SKU exists in more than one database. Only products with both `isActive: true` and `isAddedInB2B: true` are returned. Existing products without the B2B flag remain private.
 

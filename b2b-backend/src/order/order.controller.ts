@@ -2,15 +2,19 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
+  HttpCode,
   Param,
   Patch,
   Post,
   Query,
+  RawBodyRequest,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { OrderService } from './order.service';
 import { CreateRazorpayOrderDto, VerifyPaymentDto } from './order.types';
 import { AdminSessionGuard } from '../access/admin-session.guard';
@@ -32,6 +36,22 @@ export class OrderController {
   @ApiOperation({ summary: 'Verify Razorpay signature and generate Tax Invoice' })
   async verifyPayment(@Body() dto: VerifyPaymentDto) {
     return this.orderService.verifyPayment(dto);
+  }
+
+  @Post('storefront/orders/razorpay/webhook')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Razorpay production webhook (payment.captured / order.paid)',
+    description:
+      'Configure in Razorpay Dashboard → Webhooks. Validates X-Razorpay-Signature with RAZORPAY_WEBHOOK_SECRET.',
+  })
+  async razorpayWebhook(
+    @Req() req: RawBodyRequest<Request>,
+    @Headers('x-razorpay-signature') signature?: string,
+    @Headers('x-razorpay-event-id') eventId?: string,
+  ) {
+    const rawBody = req.rawBody?.toString('utf8') ?? '';
+    return this.orderService.handleRazorpayWebhook(rawBody, signature, eventId);
   }
 
   @Post('storefront/orders/:id/cancel')
