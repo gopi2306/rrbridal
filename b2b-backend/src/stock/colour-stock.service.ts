@@ -427,7 +427,7 @@ export class ColourStockService {
       await db.collection('products').updateOne(
         { _id: new ObjectId(product.id) },
         {
-          $pullAll: { colourIds },
+          $pullAll: { colourIds } as Document,
           $set: { updatedAt: new Date() },
         },
       );
