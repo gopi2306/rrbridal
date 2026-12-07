@@ -1,97 +1,104 @@
-import { Link } from "react-router-dom";
-import { useSiteContent } from "@/context/SiteContentContext";
-import { FadeIn } from "@/components/ui/FadeIn";
-import { CountUp } from "@/components/ui/CountUp";
+import { Link } from 'react-router-dom'
+import { useSiteContent } from '@/context/SiteContentContext'
+import { FadeIn, Stagger, StaggerItem } from '@/components/ui/FadeIn'
+import { CountUp } from '@/components/ui/CountUp'
 
 const VALUE_ICONS = [
-  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden>
-    <path d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z" />
+  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M7 7v11a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V7M9 7l1.5-3h3L15 7" />
   </svg>,
-  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden>
-    <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6L12 2z" />
+  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="m12 3 2.1 5.4H20l-4.4 3.3 1.7 5.3L12 14.4 6.7 17l1.7-5.3L4 8.4h5.9L12 3Z" />
   </svg>,
-  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden>
-    <path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM7 12h2v2H7v-2zm4 0h2v2h-2v-2zm4 0h2v2h-2v-2z" />
+  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5 7h14v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm5 5h4m-4 4h4" />
   </svg>,
-  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden>
-    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.22.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
+  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3.5 11.5c2.2-1.8 4.4-2.7 6.5-2.7 1.6 0 3 .5 4.3 1.3M14 16.5c1.4-.9 3-1.3 4.7-1.3 1.2 0 2.4.3 3.8.9" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M12 20.5c-2.8-2.1-5.5-4.8-5.5-8.4A3.5 3.5 0 0 1 12 8.8a3.5 3.5 0 0 1 5.5 3.3c0 1.4-.5 2.7-1.3 3.9" />
   </svg>,
-] as const;
+] as const
+
+function splitSlogan(slogan: string) {
+  const marker = ' to '
+  if (!slogan.includes(marker)) return { lead: slogan, accent: '' }
+  const [lead, ...rest] = slogan.split(marker)
+  return { lead: `${lead}${marker}`, accent: rest.join(marker) }
+}
 
 export function TradeAssurance() {
-  const { branding, about } = useSiteContent();
+  const { branding, about } = useSiteContent()
+  const { lead, accent } = splitSlogan(branding.slogan)
+
   return (
-    <section className="section-pad">
-      <div className="mx-auto max-w-container-max">
-        <div className="overflow-hidden rounded-2xl border border-outline/60 bg-surface-high/40 shadow-soft backdrop-blur-sm">
-          <div className="border-b border-outline/40 px-4 py-8 text-center sm:px-6 md:px-10 md:py-14">
-            <FadeIn>
-              <p className="label-caps text-brand">Our promise</p>
-              <h2 className="mx-auto mt-4 max-w-3xl text-xl font-semibold leading-snug text-ink sm:text-2xl md:text-4xl">
-                {branding.slogan}
-              </h2>
-              <p className="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-ink-muted md:text-base">
-                {about.mission}
-              </p>
-            </FadeIn>
-          </div>
-
-          <div className="grid grid-cols-2 divide-x divide-y divide-outline/30 border-b border-outline/30 sm:grid-cols-2 md:grid-cols-4 md:divide-y-0">
-            {about.highlights.map((item, i) => (
-              <FadeIn
-                key={item.title}
-                delay={0.04 * i}
-                className="px-3 py-6 text-center sm:px-5 sm:py-8 md:px-6 md:py-10"
-              >
-                <p className="text-xl font-semibold tabular-nums text-ink sm:text-2xl md:text-3xl">
-                  <CountUp value={item.title} />
-                </p>
-                <p className="mt-2 text-xs text-ink-muted md:text-sm">
-                  {item.desc}
-                </p>
-              </FadeIn>
-            ))}
-          </div>
-
-          <div className="grid gap-px bg-outline/30 md:grid-cols-2 lg:grid-cols-4">
-            {about.values.map((value, i) => (
-              <FadeIn
-                key={value.title}
-                delay={0.05 * i}
-                className="bg-surface-high/60 px-4 py-6 sm:px-6 sm:py-8 md:px-7 md:py-9"
-              >
-                <div
-                  className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand text-white shadow-[0_8px_20px_-8px_rgba(233,30,140,0.65)]"
-                  aria-hidden
-                >
-                  {VALUE_ICONS[i % VALUE_ICONS.length]}
-                </div>
-                <h3 className="mt-4 text-sm font-semibold text-ink md:text-base">
-                  {value.title}
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                  {value.desc}
-                </p>
-              </FadeIn>
-            ))}
-          </div>
-
-          <div className="px-4 py-6 text-center sm:px-6 md:px-10 md:py-8">
-            <FadeIn delay={0.2}>
-              <p className="text-sm text-ink-muted">
-                Factory-direct wholesale from {branding.locationNote} — quality
-                checked, bulk-ready, trade-first.
-              </p>
+    <section className="px-margin-mobile py-10 md:px-margin-desktop md:py-16">
+      <FadeIn className="mx-auto max-w-container-max overflow-hidden rounded-[2rem] bg-canvas-warm">
+        <div className="grid lg:grid-cols-[1.15fr_0.85fr]">
+          <div className="flex flex-col justify-center px-6 py-10 sm:px-10 md:px-14 md:py-16">
+            <p className="label-caps flex items-center gap-2 text-brand">
+              <span className="h-px w-6 bg-brand" aria-hidden />
+              Our promise
+            </p>
+            <h2 className="mt-5 max-w-xl font-accent text-[clamp(2.4rem,5vw,4.25rem)] font-medium leading-[1.05] tracking-tight text-ink">
+              {lead}
+              {accent ? <span className="italic text-brand">{accent}</span> : null}
+            </h2>
+            <p className="mt-5 max-w-lg text-sm leading-relaxed text-ink-muted md:text-base">
+              {about.mission}
+            </p>
+            <div className="mt-8">
               <Link
                 to="/about"
-                className="label-caps mt-5 inline-flex text-ink-muted transition-colors hover:text-brand"
+                className="label-caps inline-flex items-center gap-2 rounded-full bg-ink px-7 py-4 text-[11px] text-white transition-colors hover:bg-brand"
               >
-                Learn about {branding.name} →
+                Learn about {branding.name}
+                <span aria-hidden>→</span>
               </Link>
-            </FadeIn>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 border-t border-outline/60 lg:border-l lg:border-t-0">
+            {about.highlights.map((item, i) => (
+              <div
+                key={item.title}
+                className={`flex flex-col justify-center px-5 py-8 sm:px-8 sm:py-10 ${
+                  i % 2 === 0 ? 'border-r border-outline/60' : ''
+                } ${i < 2 ? 'border-b border-outline/60' : ''}`}
+              >
+                <p className="font-accent text-4xl font-medium tabular-nums tracking-tight text-ink sm:text-5xl">
+                  <CountUp value={item.title} />
+                </p>
+                <p className="mt-2 text-sm text-ink-muted">{item.desc}</p>
+              </div>
+            ))}
           </div>
         </div>
-      </div>
+
+        <div className="border-t border-outline/60 px-6 py-8 sm:px-10 md:px-14 md:py-10">
+          <p className="text-sm text-ink-muted">
+            Factory-direct wholesale from{' '}
+            <span className="font-medium text-ink">{branding.locationNote}</span>
+            {' '}— quality checked, bulk-ready, trade-first.
+          </p>
+        </div>
+      </FadeIn>
+
+      <Stagger className="mx-auto mt-5 grid max-w-container-max gap-3 sm:grid-cols-2 lg:mt-6 lg:grid-cols-4 lg:gap-4">
+        {about.values.map((value, i) => (
+          <StaggerItem key={value.title}>
+            <article className="h-full rounded-[1.5rem] bg-canvas-warm px-5 py-6 transition-colors duration-300 hover:bg-brand-soft/60 sm:px-6 sm:py-7">
+              <span
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-brand shadow-soft"
+                aria-hidden
+              >
+                {VALUE_ICONS[i % VALUE_ICONS.length]}
+              </span>
+              <h3 className="mt-5 text-base font-semibold text-ink">{value.title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-ink-muted">{value.desc}</p>
+            </article>
+          </StaggerItem>
+        ))}
+      </Stagger>
     </section>
-  );
+  )
 }

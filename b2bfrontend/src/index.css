@@ -277,10 +277,22 @@
     position: relative;
   }
   .btn-wave {
+    position: relative;
     --wave: #ec2a93;
   }
   .btn-wave-dark {
     --wave: #b3156c;
+  }
+  /* Keep labels above the spinning wave blobs (avoids hover ghost text) */
+  .btn-wave > *,
+  .btn-gloss > *,
+  button.bg-brand > *,
+  a.bg-brand > *,
+  button.bg-ink > *,
+  a.bg-ink > *,
+  label.bg-ink > * {
+    position: relative;
+    z-index: 1;
   }
   .btn-wave::before,
   .btn-gloss::before,
@@ -309,6 +321,7 @@
     transition: top 0.9s cubic-bezier(0.22, 1, 0.36, 1);
     animation: wave-spin 5s linear infinite;
     pointer-events: none;
+    backface-visibility: hidden;
   }
   .btn-wave::after,
   .btn-gloss::after,

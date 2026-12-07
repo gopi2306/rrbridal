@@ -15,6 +15,12 @@ export function buildWhatsAppUrl(message: string, number?: string): string {
   return `https://wa.me/${target}?text=${encodeURIComponent(message)}`
 }
 
+/** Opens WhatsApp’s call flow for the given number (voice/video in the app UI). */
+export function buildWhatsAppVideoCallUrl(number?: string): string {
+  const target = (number || getSiteWhatsApp()).replace(/\D/g, '')
+  return `https://wa.me/call/${target}`
+}
+
 export function trackWhatsAppEnquiry(meta: WhatsAppEnquiryMeta) {
   void logWhatsAppEnquiry(meta).catch(() => undefined)
 }

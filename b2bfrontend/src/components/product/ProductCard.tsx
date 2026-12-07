@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { motion } from "framer-motion";
 import type { Product } from "@/types";
 import { getProductImage } from "@/lib/images";
 import { productPath } from "@/lib/api";
@@ -17,6 +18,7 @@ import {
   isBundledProduct,
   isProductOrderable,
 } from "@/lib/quantity";
+import { useFlyToCart } from "@/hooks/useFlyToCart";
 
 interface ProductCardProps {
   product: Product;
@@ -35,7 +37,9 @@ function percentOff(product: Product): number {
 }
 
 export function ProductCard({ product, eyebrow, badge, className = "" }: ProductCardProps) {
-  const { addToCart, toggleWishlist, isInWishlist } = useShop();
+  const { toggleWishlist, isInWishlist } = useShop();
+  const imageRef = useRef<HTMLImageElement>(null);
+  const { flyAdd, shakeKey } = useFlyToCart({ imageRef });
   // Colour-tracked products are ordered per colour, so choosing one happens on the product page.
   const colourTracked = hasColours(product);
   const colours = product.colours ?? [];
@@ -66,9 +70,11 @@ export function ProductCard({ product, eyebrow, badge, className = "" }: Product
   const handleQuickAdd = () => {
     // Colour-tracked styles need a colour choice on the product page.
     if (colourTracked) return;
-    addToCart(product);
-    setAdded(true);
-    window.setTimeout(() => setAdded(false), 1800);
+    const result = flyAdd(product);
+    if (result === "added") {
+      setAdded(true);
+      window.setTimeout(() => setAdded(false), 1800);
+    }
   };
 
   return (
@@ -76,6 +82,8 @@ export function ProductCard({ product, eyebrow, badge, className = "" }: Product
       <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-surface-high">
         <Link to={productPath(product)} className="block h-full" aria-label={titleCase(product.name)}>
           <img
+            ref={imageRef}
+            data-fly-image
             src={image}
             alt={product.name}
             loading="lazy"
@@ -137,13 +145,16 @@ export function ProductCard({ product, eyebrow, badge, className = "" }: Product
 
         <div className="absolute inset-x-3 bottom-3 flex translate-y-0 gap-2 opacity-100 transition duration-300 lg:translate-y-2 lg:opacity-0 lg:group-hover/card:translate-y-0 lg:group-hover/card:opacity-100 lg:group-focus-within/card:translate-y-0 lg:group-focus-within/card:opacity-100">
           {pricesVisible && available && !colourTracked ? (
-            <button
+            <motion.button
+              key={shakeKey}
               type="button"
               onClick={handleQuickAdd}
+              animate={shakeKey > 0 ? { x: [0, -6, 6, -4, 4, 0] } : undefined}
+              transition={{ duration: 0.4 }}
               className="label-caps flex-1 rounded-full bg-brand py-3 text-[10px] text-white"
             >
               {added ? "Added ✓" : "Quick add"}
-            </button>
+            </motion.button>
           ) : (
             <Link
               to={productPath(product)}

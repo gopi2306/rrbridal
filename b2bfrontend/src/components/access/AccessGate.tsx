@@ -483,7 +483,7 @@ function PrimaryButton({ children, onClick }: { children: ReactNode; onClick: ()
       onClick={onClick}
       className="btn-wave btn-wave-dark w-full rounded-sm bg-brand px-6 py-4 text-sm font-medium uppercase tracking-[0.14em] text-white"
     >
-      {children}
+      <span className="relative z-[1]">{children}</span>
     </button>
   )
 }
@@ -493,9 +493,9 @@ function OutlineButton({ children, onClick }: { children: ReactNode; onClick: ()
     <button
       type="button"
       onClick={onClick}
-      className="btn-wave w-full rounded-sm border border-ink/30 bg-white px-6 py-4 text-sm font-medium uppercase tracking-[0.14em] text-ink transition-colors duration-500 hover:border-brand hover:text-white hover:delay-200"
+      className="btn-wave w-full rounded-sm border border-ink/30 bg-white px-6 py-4 text-sm font-medium uppercase tracking-[0.14em] text-ink transition-colors duration-500 hover:border-brand hover:bg-brand hover:text-white hover:delay-200"
     >
-      {children}
+      <span className="relative z-[1]">{children}</span>
     </button>
   )
 }
@@ -612,13 +612,15 @@ function SubmitButton({ submitting, idle, busy }: { submitting: boolean; idle: s
       disabled={submitting}
       className="btn-wave btn-wave-dark flex w-full items-center justify-center gap-2 rounded-sm bg-brand px-6 py-4 text-sm font-medium uppercase tracking-[0.14em] text-white disabled:cursor-not-allowed disabled:opacity-60"
     >
-      {submitting ? (
-        <>
-          <Spinner className="h-4 w-4" /> {busy}
-        </>
-      ) : (
-        idle
-      )}
+      <span className="relative z-[1] inline-flex items-center justify-center gap-2">
+        {submitting ? (
+          <>
+            <Spinner className="h-4 w-4" /> {busy}
+          </>
+        ) : (
+          idle
+        )}
+      </span>
     </button>
   )
 }

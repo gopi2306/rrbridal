@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import { BreadcrumbBar } from '@/components/layout/BreadcrumbBar'
 import { Button } from '@/components/ui/Button'
 import { WhatsAppPickerModal } from '@/components/ui/WhatsAppPickerModal'
@@ -33,6 +34,8 @@ import {
   orderUnitsToPieces,
 } from '@/lib/quantity'
 import type { Product } from '@/types'
+import { useFlyToCart } from '@/hooks/useFlyToCart'
+import { getProductImage } from '@/lib/images'
 
 function toProduct(offer: Product | (Omit<Product, 'views' | 'categoryPath'> & Partial<Product>)): Product {
   const bundlePieces = Math.max(1, Math.round(Number(offer.bundlePieces) || 1))
@@ -145,7 +148,8 @@ export function ProductPage() {
   const [product, setProduct] = useState<Product | undefined>(cached)
   const [loading, setLoading] = useState(!cached)
   const [loadError, setLoadError] = useState('')
-  const { addToCart, toggleWishlist, isInWishlist } = useShop()
+  const { toggleWishlist, isInWishlist } = useShop()
+  const { flyAdd, shakeKey } = useFlyToCart({ imageSelector: '[data-product-gallery] img, [data-fly-image]' })
   const { pricesVisible } = useAccess()
   const [qty, setQty] = useState(() => (cached ? getMinOrderUnits(cached) : 1))
   const [added, setAdded] = useState(false)
@@ -276,17 +280,32 @@ export function ProductPage() {
   }
 
   const handleAddToCart = () => {
+    if (!product) return
+    let result: 'added' | 'blocked' = 'blocked'
     if (colourTracked) {
       if (colourUnits < 1) return
+      let animated = false
       for (const colour of colourRows) {
         const units = colourQty[colour.colourId] ?? 0
-        if (units > 0) addToCart(product, units * bundleSize, colour.colourId)
+        if (units <= 0) continue
+        const line = flyAdd(product, units * bundleSize, colour.colourId, {
+          imageUrl: getProductImage(product),
+          skipAnimation: animated,
+        })
+        if (line === 'added') {
+          result = 'added'
+          animated = true
+        }
       }
     } else {
-      addToCart(product, orderUnitsToPieces(qty, scoped))
+      result = flyAdd(product, orderUnitsToPieces(qty, scoped), undefined, {
+        imageUrl: getProductImage(product),
+      })
     }
-    setAdded(true)
-    window.setTimeout(() => setAdded(false), 2000)
+    if (result === 'added') {
+      setAdded(true)
+      window.setTimeout(() => setAdded(false), 2000)
+    }
   }
   const canAdd = available && (!colourTracked || colourUnits > 0)
 
@@ -327,7 +346,9 @@ export function ProductPage() {
           <span aria-hidden="true">←</span> Back
         </button>
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-14 lg:items-start">
-          <ProductGallery product={product} />
+          <div data-product-gallery>
+            <ProductGallery product={product} />
+          </div>
 
           <div className="lg:sticky lg:top-[calc(var(--header-height)+1.5rem)]">
             <div className="flex flex-wrap items-center gap-2">
@@ -452,14 +473,17 @@ export function ProductPage() {
                   />
                 )}
                 {pricesVisible && (
-                  <button
+                  <motion.button
+                    key={shakeKey}
                     type="button"
                     onClick={handleAddToCart}
                     disabled={!canAdd}
+                    animate={shakeKey > 0 ? { x: [0, -6, 6, -4, 4, 0] } : undefined}
+                    transition={{ duration: 0.4 }}
                     className="label-caps inline-flex h-12 min-w-[10rem] flex-1 items-center justify-center rounded-full bg-ink px-8 text-[11px] text-white shadow-[0_14px_28px_-14px_rgba(0,0,0,0.6)] transition hover:bg-brand disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {added ? 'Added to cart ✓' : 'Add to cart'}
-                  </button>
+                  </motion.button>
                 )}
                 {added && (
                   <Button to="/cart" variant="ghost" className="h-12 flex-1 sm:flex-none">

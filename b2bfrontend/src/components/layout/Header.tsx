@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { motion, useAnimationControls } from 'framer-motion'
 import { useShop } from '@/context/ShopContext'
 import { useSiteContent } from '@/context/SiteContentContext'
 import { SiteMenu } from '@/components/layout/SiteMenu'
 import { mediaSrc } from '@/lib/media'
+import { subscribeBadgePop } from '@/components/tactile-cart/flyToCartBus'
+import { isTactileCartEnabled } from '@/lib/featureFlags'
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 
 function CartIcon() {
   return (
@@ -31,12 +35,30 @@ function MenuIcon() {
   )
 }
 
-function CountBadge({ count }: { count: number }) {
+function CountBadge({ count, pulse }: { count: number; pulse: number }) {
+  const controls = useAnimationControls()
+  const reduced = usePrefersReducedMotion()
+
+  useEffect(() => {
+    if (!pulse || count <= 0) return
+    if (reduced) {
+      void controls.start({ opacity: [1, 0.6, 1], transition: { duration: 0.25 } })
+      return
+    }
+    void controls.start({
+      scale: [1, 1.3, 1],
+      transition: { duration: 0.35, ease: [0.34, 1.56, 0.64, 1] },
+    })
+  }, [pulse, count, controls, reduced])
+
   if (count <= 0) return null
   return (
-    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">
+    <motion.span
+      animate={controls}
+      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-white"
+    >
       {count > 99 ? '99+' : count}
-    </span>
+    </motion.span>
   )
 }
 
@@ -50,6 +72,7 @@ export function Header() {
   const { cartCount, wishlistCount } = useShop()
   const { branding } = useSiteContent()
   const location = useLocation()
+  const [badgePulse, setBadgePulse] = useState(0)
   // Transparent, white-icon header floats over the home hero; elsewhere (or once scrolled) it gets a solid bar.
   const isHome = location.pathname === '/'
   const overHero = isHome && !scrolled
@@ -60,6 +83,11 @@ export function Header() {
   useEffect(() => {
     setMenuOpen(false)
   }, [location.pathname])
+
+  useEffect(() => {
+    if (!isTactileCartEnabled) return
+    return subscribeBadgePop(() => setBadgePulse((n) => n + 1))
+  }, [])
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8)
@@ -128,15 +156,16 @@ export function Header() {
               aria-label={wishlistCount > 0 ? `Wishlist, ${wishlistCount} items` : 'Wishlist'}
             >
               <HeartIcon />
-              <CountBadge count={wishlistCount} />
+              <CountBadge count={wishlistCount} pulse={0} />
             </Link>
             <Link
               to="/cart"
+              data-cart-target
               className={`${ICON_BTN} ${iconTone}`}
               aria-label={cartCount > 0 ? `Cart, ${cartCount} items` : 'Cart'}
             >
               <CartIcon />
-              <CountBadge count={cartCount} />
+              <CountBadge count={cartCount} pulse={badgePulse} />
             </Link>
           </div>
         </div>

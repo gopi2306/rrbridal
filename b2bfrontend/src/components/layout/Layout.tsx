@@ -5,6 +5,8 @@ import { WhatsAppFab } from '@/components/ui/WhatsAppFab'
 import { BackToTopFab } from '@/components/ui/BackToTopFab'
 import { ScrollToTop } from './ScrollToTop'
 import { useCatalog } from '@/context/CatalogContext'
+import { CartBagAnimation } from '@/components/tactile-cart/CartBagAnimation'
+import { isTactileCartEnabled } from '@/lib/featureFlags'
 
 export function Layout() {
   const { pathname } = useLocation()
@@ -25,6 +27,7 @@ export function Layout() {
       <Footer />
       <BackToTopFab />
       <WhatsAppFab />
+      {isTactileCartEnabled ? <CartBagAnimation /> : null}
     </div>
   )
 }
