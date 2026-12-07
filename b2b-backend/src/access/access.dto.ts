@@ -371,8 +371,24 @@ export class CreateColourDto {
   name!: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  code?: string;
+
+  @IsOptional()
   @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'hexCode must look like #aabbcc' })
   hexCode?: string;
+}
+
+export class RemoveColourInventoryDto {
+  @IsString()
+  databaseKey!: string;
+
+  @IsString()
+  productId!: string;
+
+  @IsString()
+  colourId!: string;
 }
 
 export class ColourInventoryQuantityDto {

@@ -52,6 +52,8 @@ export type SiteContent = {
     ctaLabel: string;
     ctaHref: string;
     imageUrl: string;
+    /** Catalogue SKUs shown beside the summer banner (up to 4). */
+    productSkus: string[];
   };
   premium: {
     eyebrow: string;

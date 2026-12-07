@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useCatalog } from "@/context/CatalogContext";
-import { getPremiumLineProducts, getProductsByFeatured } from "@/lib/data";
+import { categories as staticCategories, getPremiumLineProducts, getProductsByFeatured } from "@/lib/data";
 import type { Product, StorefrontCategory } from "@/types";
 
 export interface HomeProducts {
@@ -29,8 +29,18 @@ export function useHomeProducts(): HomeProducts {
       ? premiumPool
       : [products[0]].filter(Boolean);
 
-    const topCategories = [...categories]
-      .filter((c) => c.productCount > 0)
+    const liveByKey = new Map(categories.map((c) => [c.key, c]));
+    const mergedCategories: StorefrontCategory[] = staticCategories.map((c) => ({
+      key: c.id,
+      name: liveByKey.get(c.id)?.name ?? c.title,
+      productCount: liveByKey.get(c.id)?.productCount ?? 0,
+    }));
+    for (const category of categories) {
+      if (!mergedCategories.some((c) => c.key === category.key)) {
+        mergedCategories.push(category);
+      }
+    }
+    const topCategories = mergedCategories
       .sort((a, b) => b.productCount - a.productCount)
       .slice(0, 6);
 

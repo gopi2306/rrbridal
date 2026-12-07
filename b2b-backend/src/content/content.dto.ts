@@ -205,6 +205,13 @@ export class CampaignContentDto {
   @IsString()
   @Matches(IMAGE_PATH, { message: 'Campaign image must be an uploaded file or a site image path' })
   imageUrl!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  productSkus?: string[];
 }
 
 export class PremiumContentDto {

@@ -1,8 +1,8 @@
-import { categories } from '@/data/categories'
+import { categories, getCategoryImage } from '@/data/categories'
 import type { Category, Product } from '@/types'
 
 const products: Product[] = []
-export { categories, products }
+export { categories, getCategoryImage, products }
 
 export function getProductBySlug(slug: string): Product | undefined {
   return products.find((p) => p.slug === slug)
@@ -35,6 +35,9 @@ export function formatPrice(inr: number | null | undefined): string {
 function isPremiumLineProduct(product: Product): boolean {
   const path = product.categoryPath
   return (
+    path.startsWith('party-wear-suits') ||
+    path.startsWith('party-wear-frocks') ||
+    path.startsWith('half-saree') ||
     path.startsWith('premium/') ||
     path.includes('premium-party') ||
     path.startsWith('partywear/')
@@ -64,24 +67,10 @@ export function getRelatedProducts(product: Product, limit = 4, source = product
 }
 
 export function getFeaturedCategories(limit = 4): Category[] {
-  const featuredIds = ['readymade', 'partywear', 'pakistani-suits', 'premium']
-  return featuredIds
-    .map((id) => categories.find((c) => c.id === id))
-    .filter((c): c is Category => Boolean(c))
-    .slice(0, limit)
+  return categories.slice(0, limit)
 }
 
 /** Six categories for the homepage collage grid */
 export function getHomeCollageCategories(): Category[] {
-  const ids = [
-    'readymade',
-    'salwar-kameez',
-    'partywear',
-    'pakistani-suits',
-    'premium',
-    'dress-material',
-  ]
-  return ids
-    .map((id) => categories.find((c) => c.id === id))
-    .filter((c): c is Category => Boolean(c))
+  return categories.slice(0, 6)
 }

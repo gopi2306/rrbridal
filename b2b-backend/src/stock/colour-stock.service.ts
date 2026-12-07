@@ -183,7 +183,7 @@ export class ColourStockService {
   async createColour(
     db: Db,
     databaseKey: string,
-    input: { name: string; hexCode?: string },
+    input: { name: string; code?: string; hexCode?: string },
     actor?: string,
   ): Promise<{ colour: ColourRef; created: boolean }> {
     const name = String(input.name ?? '').trim().replace(/\s+/g, ' ');
@@ -191,6 +191,8 @@ export class ColourStockService {
     if (name.length > MAX_COLOUR_NAME) throw new BadRequestException('Colour name is too long');
     const hex = String(input.hexCode ?? '').trim();
     if (hex && !/^#[0-9a-fA-F]{6}$/.test(hex)) throw new BadRequestException('Colour must look like #aabbcc');
+    const codeInput = String(input.code ?? '').trim().replace(/\s+/g, ' ');
+    if (codeInput.length > 40) throw new BadRequestException('Colour code is too long');
 
     const existing = (await this.allColours(db, databaseKey)).find(
       (colour) => normalizeText(colour.name) === normalizeText(name),
@@ -198,11 +200,18 @@ export class ColourStockService {
     if (existing) return { colour: existing, created: false };
 
     const now = new Date();
+    const code =
+      codeInput ||
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 40);
     const doc = {
       databaseKey,
       name,
       nameKey: normalizeText(name),
-      code: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40),
+      code,
       hexCode: hex.toLowerCase(),
       createdBy: actor,
       createdAt: now,
@@ -376,6 +385,55 @@ export class ColourStockService {
       }
     }
     return { updated, unchanged };
+  }
+
+  /**
+   * Remove a colour mapping from a SKU: delete its colour-stock row (and log the zeroing) and drop
+   * the colour id from the product document when present.
+   */
+  async removeColour(
+    db: Db,
+    databaseKey: string,
+    product: ColourProduct,
+    colour: ColourRef,
+    meta: { actor?: string } = {},
+  ) {
+    const existing = await this.stock().findOne({
+      databaseKey,
+      sku: product.sku,
+      colourId: colour.colourId,
+    });
+    if (existing) {
+      const previous = Math.max(0, Math.round(Number(existing.qtyPieces) || 0));
+      await this.stock().deleteOne({ _id: existing._id });
+      if (previous > 0) {
+        await this.logMovement({
+          databaseKey,
+          sku: product.sku,
+          colourId: colour.colourId,
+          colourName: colour.name,
+          type: 'adjustment',
+          delta: -previous,
+          balanceAfter: 0,
+          note: 'Removed colour mapping',
+          actor: meta.actor,
+        });
+      }
+    }
+
+    if (ObjectId.isValid(product.id)) {
+      const colourIds: Array<string | ObjectId> = [colour.colourId];
+      if (ObjectId.isValid(colour.colourId)) colourIds.push(new ObjectId(colour.colourId));
+      await db.collection('products').updateOne(
+        { _id: new ObjectId(product.id) },
+        {
+          $pullAll: { colourIds },
+          $set: { updatedAt: new Date() },
+        },
+      );
+    }
+
+    return { removed: Boolean(existing), previousPieces: existing ? Math.max(0, Math.round(Number(existing.qtyPieces) || 0)) : 0 };
   }
 
   /** Add (positive) or remove (negative) pieces of one colour. Never goes below zero. */

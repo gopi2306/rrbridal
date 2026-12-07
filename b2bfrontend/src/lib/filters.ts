@@ -12,9 +12,17 @@ export interface ProductFiltersState {
   fabrics: string[]
   bottoms: string[]
   dupattas: string[]
+  colours: string[]
+  inStockOnly: boolean
   subcategories: string[]
   highlights: HighlightFilter[]
   sort: SortOption
+}
+
+export interface ColourOption {
+  value: string
+  label: string
+  hexCode: string
 }
 
 export interface FilterMeta {
@@ -24,6 +32,7 @@ export interface FilterMeta {
   fabricOptions: string[]
   bottomOptions: string[]
   dupattaOptions: string[]
+  colourOptions: ColourOption[]
   subcategoryOptions: { value: string; label: string }[]
   highlightOptions: { value: HighlightFilter; label: string }[]
 }
@@ -44,6 +53,19 @@ export function buildFilterMeta(products: Product[], categoryChildren?: { label:
 
   const highlightValues = [...new Set(products.map((p) => p.featured).filter(Boolean))] as HighlightFilter[]
 
+  const colourMap = new Map<string, ColourOption>()
+  for (const product of products) {
+    for (const colour of product.colours ?? []) {
+      const value = (colour.colourId || colour.code || colour.name).trim()
+      if (!value || colourMap.has(value)) continue
+      colourMap.set(value, {
+        value,
+        label: colour.name || colour.code || value,
+        hexCode: colour.hexCode || '#e7e0d5',
+      })
+    }
+  }
+
   return {
     priceMin: prices.length ? Math.min(...prices) : 0,
     priceMax: prices.length ? Math.max(...prices) : 0,
@@ -51,6 +73,7 @@ export function buildFilterMeta(products: Product[], categoryChildren?: { label:
     fabricOptions: [...new Set(products.map((p) => p.specifications.fabric).filter(Boolean))].sort(),
     bottomOptions: [...new Set(products.map((p) => p.specifications.bottom).filter(Boolean))].sort(),
     dupattaOptions: [...new Set(products.map((p) => p.specifications.dupatta).filter(Boolean))].sort(),
+    colourOptions: [...colourMap.values()].sort((a, b) => a.label.localeCompare(b.label)),
     subcategoryOptions,
     highlightOptions: highlightValues.map((value) => ({
       value,
@@ -68,6 +91,8 @@ export function createDefaultFilters(meta: FilterMeta): ProductFiltersState {
     fabrics: [],
     bottoms: [],
     dupattas: [],
+    colours: [],
+    inStockOnly: false,
     subcategories: [],
     highlights: [],
     sort: 'featured',
@@ -82,6 +107,8 @@ export function countActiveFilters(state: ProductFiltersState, defaults: Product
   if (state.fabrics.length) count++
   if (state.bottoms.length) count++
   if (state.dupattas.length) count++
+  if (state.colours.length) count++
+  if (state.inStockOnly) count++
   if (state.subcategories.length) count++
   if (state.highlights.length) count++
   return count
@@ -129,6 +156,15 @@ export function applyProductFilters(products: Product[], state: ProductFiltersSt
     if (state.fabrics.length && !state.fabrics.includes(product.specifications.fabric)) return false
     if (state.bottoms.length && !state.bottoms.includes(product.specifications.bottom)) return false
     if (state.dupattas.length && !state.dupattas.includes(product.specifications.dupatta)) return false
+    if (state.colours.length) {
+      const productColours = product.colours ?? []
+      const matchesColour = productColours.some((colour) => {
+        const keys = [colour.colourId, colour.code, colour.name].filter(Boolean)
+        return keys.some((key) => state.colours.includes(key))
+      })
+      if (!matchesColour) return false
+    }
+    if (state.inStockOnly && !product.stock?.available) return false
     if (state.subcategories.length) {
       const sub = product.categoryPath.split('/')[1]
       if (!sub || !state.subcategories.includes(sub)) return false

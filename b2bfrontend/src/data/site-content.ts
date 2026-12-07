@@ -73,6 +73,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     ctaLabel: 'View collection',
     ctaHref: '/readymade',
     imageUrl: '/images/banners/banner-01.webp',
+    productSkus: [],
   },
   premium: {
     eyebrow: 'Premium wholesale',

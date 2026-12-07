@@ -50,26 +50,3 @@ There is no password login. The retailer profile, cart, and wishlist are stored 
 ```powershell
 npm run build
 ```
-
-## Tactile cart (optional)
-
-Premium add-to-cart UX is gated by Vite env flags (see `.env.example`):
-
-| Flag | Effect |
-|---|---|
-| `VITE_ENABLE_TACTILE_CART=true` | Fly-to-bag on Quick add / PDP; mounts `CartBagAnimation` |
-| `VITE_ENABLE_THE_RAIL=true` | Homepage **The Rail** hangers section |
-| `VITE_ENABLE_SHOP_THE_LOOK=true` | Shop the Look (optional, off by default) |
-| `VITE_ENABLE_CUSTOM_CURSOR=true` | Desktop VIEW/DRAG cursor (optional) |
-
-**Components**
-- `src/hooks/useFlyToCart.ts` — wraps existing `ShopContext.addToCart`; animates only on success
-- `src/components/tactile-cart/CartBagAnimation.tsx` — portal clones + paper bag
-- `src/components/tactile-cart/ShoppingBagIcon.tsx` — branded bag SVG
-- `src/components/home/TheRail.tsx` — hangers rail (products from `useHomeProducts().bestsellers`)
-
-Cart logic, pricing, and stock checks stay in `ShopContext`. Set flags to `false` to turn the experience off without removing code.
-
-**The Rail products** — uses the same featured/bestsellers pool as the homepage. No backend change required.
-
-**Looks config** (Feature 3, when enabled) — edit a `lookId → productIds` map in `src/config/looks.config.ts` once that file is added.

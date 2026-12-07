@@ -16,7 +16,13 @@ function mergeContent(next: SiteContent): SiteContent {
       trustChips: next.hero?.trustChips?.length ? next.hero.trustChips : DEFAULT_SITE_CONTENT.hero.trustChips,
       slides: next.hero?.slides?.length ? next.hero.slides : DEFAULT_SITE_CONTENT.hero.slides,
     },
-    campaign: { ...DEFAULT_SITE_CONTENT.campaign, ...next.campaign },
+    campaign: {
+      ...DEFAULT_SITE_CONTENT.campaign,
+      ...next.campaign,
+      productSkus: Array.isArray(next.campaign?.productSkus)
+        ? next.campaign.productSkus
+        : DEFAULT_SITE_CONTENT.campaign.productSkus,
+    },
     premium: {
       ...DEFAULT_SITE_CONTENT.premium,
       ...next.premium,

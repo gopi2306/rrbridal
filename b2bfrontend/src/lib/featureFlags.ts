@@ -10,5 +10,5 @@ export const isTheRailEnabled = import.meta.env.VITE_ENABLE_THE_RAIL === 'true'
 /** Homepage “Shop the Look” section. */
 export const isShopTheLookEnabled = import.meta.env.VITE_ENABLE_SHOP_THE_LOOK === 'true'
 
-/** Desktop-only VIEW/DRAG custom cursor. */
-export const isCustomCursorEnabled = import.meta.env.VITE_ENABLE_CUSTOM_CURSOR === 'true'
+/** Desktop custom mouse pointer (replaces system arrow). On unless set to false. */
+export const isCustomCursorEnabled = import.meta.env.VITE_ENABLE_CUSTOM_CURSOR !== 'false'

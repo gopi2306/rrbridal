@@ -736,6 +736,17 @@ export function adminColourInventoryCreateColour(databaseKey: string, name: stri
   })
 }
 
+export function adminColourInventoryRemoveColour(input: {
+  databaseKey: string
+  productId: string
+  colourId: string
+}) {
+  return request<ColourInventoryProduct>('/admin/colour-inventory/unmap', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
 export function adminMissingImages(databaseKey: string) {
   const params = new URLSearchParams({ databaseKey })
   return request<{ databaseKey: string; databaseLabel: string; count: number }>(

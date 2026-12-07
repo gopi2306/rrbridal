@@ -35,6 +35,7 @@ const MAX_COLLECTION_TILES = 6
 function cloneContent(value: SiteContent): SiteContent {
   const next = structuredClone(value)
   if (!Array.isArray(next.collections)) next.collections = []
+  if (!Array.isArray(next.campaign?.productSkus)) next.campaign.productSkus = []
   return next
 }
 
@@ -630,6 +631,18 @@ export function AdminContentPage() {
                     className="mt-2 w-full"
                   />
                 </FieldLabel>
+                <div className="md:col-span-2">
+                  <ListField
+                    label="Featured product SKUs"
+                    hint="One SKU per line (max 4). Those products appear beside the summer banner on the homepage. Leave blank to use seasonal featured products."
+                    values={draft.campaign.productSkus}
+                    onChange={(values) =>
+                      patch((current) => {
+                        current.campaign.productSkus = values.slice(0, 4)
+                      })
+                    }
+                  />
+                </div>
               </div>
             </AdminPanel>
 

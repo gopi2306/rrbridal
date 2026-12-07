@@ -123,6 +123,48 @@ export function ProductFilters({
         </div>
       </FilterSection>
 
+      <FilterSection title="Availability">
+        <FilterCheckbox
+          id={`${idPrefix}-in-stock`}
+          label="In stock only"
+          checked={state.inStockOnly}
+          onChange={(checked) => onChange({ ...state, inStockOnly: checked })}
+        />
+      </FilterSection>
+
+      {meta.colourOptions.length > 0 && (
+        <FilterSection title="Colour">
+          <div className="flex flex-wrap gap-2.5 pt-1">
+            {meta.colourOptions.map((colour) => {
+              const selected = state.colours.includes(colour.value)
+              return (
+                <button
+                  key={colour.value}
+                  type="button"
+                  title={colour.label}
+                  aria-pressed={selected}
+                  onClick={() => toggleList('colours', colour.value, !selected)}
+                  className={`group/swatch relative flex h-8 w-8 items-center justify-center rounded-full transition ${
+                    selected ? 'ring-2 ring-brand ring-offset-2' : 'ring-1 ring-ink/15 hover:ring-ink/35'
+                  }`}
+                >
+                  <span
+                    className="h-full w-full rounded-full"
+                    style={{ backgroundColor: colour.hexCode }}
+                  />
+                  <span className="sr-only">{colour.label}</span>
+                </button>
+              )
+            })}
+          </div>
+          {state.colours.length > 0 && (
+            <p className="mt-2 text-xs text-ink-muted">
+              {state.colours.length} colour{state.colours.length === 1 ? '' : 's'} selected
+            </p>
+          )}
+        </FilterSection>
+      )}
+
       {meta.highlightOptions.length > 0 && (
         <FilterSection title="Highlights">
           {meta.highlightOptions.map((item) => (
@@ -136,22 +178,6 @@ export function ProductFilters({
           ))}
         </FilterSection>
       )}
-
-      {/* MOQ filter disabled — restore if per-product MOQ returns.
-      {meta.moqOptions.length > 1 && (
-        <FilterSection title="Minimum order (MOQ)">
-          {meta.moqOptions.map((moq) => (
-            <FilterCheckbox
-              key={moq}
-              id={`${idPrefix}-moq-${moq}`}
-              label={`${moq} pieces`}
-              checked={state.moq.includes(moq)}
-              onChange={(checked) => toggleList('moq', moq, checked)}
-            />
-          ))}
-        </FilterSection>
-      )}
-      */}
 
       {meta.subcategoryOptions.length > 0 && (
         <FilterSection title="Subcategory">

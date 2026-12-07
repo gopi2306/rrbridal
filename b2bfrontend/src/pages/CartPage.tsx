@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BreadcrumbBar } from '@/components/layout/BreadcrumbBar'
+import { AccountHeaderAction, AccountPageHeader } from '@/components/layout/AccountPageHeader'
 import { Button } from '@/components/ui/Button'
 import { WhatsAppPickerModal } from '@/components/ui/WhatsAppPickerModal'
 import { formatPrice } from '@/lib/data'
@@ -358,38 +358,45 @@ export function CartPage() {
   }
 
   return (
-    <>
-      <BreadcrumbBar items={[{ label: 'Home', href: '/' }, { label: 'Cart' }]} />
+    <div className="pb-16">
+      <AccountPageHeader
+        eyebrow="Checkout"
+        title="Your cart"
+        subtitle={
+          quotationsEnabled
+            ? 'Pay online for an immediate order, or request a quotation for a discount or enquiry.'
+            : 'Pay online for an immediate wholesale order.'
+        }
+        breadcrumb={[{ label: 'Home', href: '/' }, { label: 'Cart' }]}
+        actions={
+          <>
+            <AccountHeaderAction
+              onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/collections'))}
+            >
+              Continue shopping
+            </AccountHeaderAction>
+            {lines.length > 0 ? (
+              <AccountHeaderAction onClick={clearCart}>Clear cart</AccountHeaderAction>
+            ) : null}
+          </>
+        }
+      />
 
-      <section className="mx-auto max-w-4xl page-x py-12 md:py-16">
-        <button
-          type="button"
-          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/readymade'))}
-          className="mb-5 inline-flex items-center gap-1.5 text-sm text-ink-muted transition-colors hover:text-brand"
-        >
-          <span aria-hidden="true">←</span> Continue shopping
-        </button>
-        <h1 className="font-display text-3xl font-semibold text-ink sm:text-4xl">Your cart</h1>
-        <p className="mt-2 text-sm text-ink-muted">
-          Pay online for an immediate order
-          {quotationsEnabled
-            ? ', or request a quotation to ask for a discount or raise an enquiry — our team will reply with an offer.'
-            : '.'}
-        </p>
-
+      <section className="mx-auto max-w-container-max px-margin-mobile py-8 md:px-margin-desktop md:py-10">
         {lines.length === 0 ? (
-          <div className="mt-12 rounded-2xl border border-dashed border-ink/15 bg-canvas-warm/50 p-12 text-center">
-            <p className="text-ink-muted">Your cart is empty.</p>
-            <Button to="/readymade" className="mt-6">
+          <div className="rounded-[1.35rem] border border-dashed border-outline bg-canvas-warm/40 px-6 py-16 text-center">
+            <p className="font-accent text-3xl text-ink">Your cart is empty</p>
+            <p className="mt-2 text-sm text-ink-muted">Browse collections and add wholesale styles to begin.</p>
+            <Button to="/collections" className="mt-6">
               Browse collections
             </Button>
           </div>
         ) : (
-          <>
-            <div className="mt-10 space-y-8">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)] lg:items-start xl:gap-8">
+            <div className="space-y-6">
               {groups.map((group) => (
                 <section key={group[0].product.databaseKey}>
-                  <h2 className="mb-3 font-display text-xl text-ink">{group[0].product.databaseLabel}</h2>
+                  <p className="label-caps mb-3 text-brand">{group[0].product.databaseLabel}</p>
                   <ul className="space-y-4">
                     {groupByProduct(group).map((lines) => {
                       const { product } = lines[0]
@@ -402,9 +409,11 @@ export function CartPage() {
                       return (
                         <li
                           key={product.id}
-                          className={`rounded-2xl border bg-surface p-4 ${hasError ? 'border-red-200' : 'border-ink/8'}`}
+                          className={`overflow-hidden rounded-[1.35rem] border bg-white ${
+                            hasError ? 'border-rose-200' : 'border-outline/70'
+                          }`}
                         >
-                          <div className="flex items-start gap-4">
+                          <div className="flex items-start gap-4 border-b border-outline/50 bg-[linear-gradient(180deg,#f8f6f3_0%,#ffffff_100%)] p-4">
                             <img
                               src={getProductImage(product)}
                               alt={product.name}
@@ -413,7 +422,7 @@ export function CartPage() {
                             <div className="min-w-0 flex-1">
                               <Link
                                 to={productPath(product)}
-                                className="block font-display text-lg font-medium leading-snug text-ink hover:text-brand"
+                                className="block font-accent text-xl font-medium leading-snug text-ink transition-colors hover:text-brand"
                               >
                                 {titleCase(product.name)}
                               </Link>
@@ -430,7 +439,7 @@ export function CartPage() {
                             <div className="shrink-0 text-right">
                               {pricesVisible ? (
                                 <>
-                                  <p className="font-semibold tabular-nums text-emerald-700">
+                                  <p className="font-accent text-xl font-medium tabular-nums text-ink">
                                     {formatPrice(totalPrice)}
                                   </p>
                                   {totalSave > 0 && (
@@ -449,7 +458,7 @@ export function CartPage() {
                             </div>
                           </div>
 
-                          <ul className="mt-4 divide-y divide-ink/[0.07] rounded-xl border border-ink/10">
+                          <ul className="divide-y divide-outline/50">
                             {lines.map(({ product: lineProduct, quantity, colourId, colourName, lineKey }) => {
                               const stockError = stockIssueById.get(lineKey)
                               const orderUnits = piecesToOrderUnits(quantity, lineProduct)
@@ -461,7 +470,7 @@ export function CartPage() {
                               return (
                                 <li
                                   key={lineKey}
-                                  className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                                  className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
                                 >
                                   <div className="min-w-0">
                                     {colourId && colourName ? (
@@ -489,7 +498,7 @@ export function CartPage() {
                                     {overrunNote && (
                                       <p className="mt-0.5 text-xs leading-relaxed text-amber-800/90">{overrunNote}</p>
                                     )}
-                                    {stockError && <p className="mt-0.5 text-xs text-red-600">{stockError}</p>}
+                                    {stockError && <p className="mt-0.5 text-xs text-rose-600">{stockError}</p>}
                                   </div>
                                   <div className="flex shrink-0 items-center gap-3">
                                     <QuantityInput
@@ -499,13 +508,13 @@ export function CartPage() {
                                       onChange={(next) =>
                                         updateCartQty(lineKey, orderUnitsToPieces(next, lineProduct))
                                       }
-                                      className="w-20 rounded-xl border border-ink/10 px-3 py-2 text-sm"
+                                      className="w-24 rounded-xl border border-outline px-3 py-2.5 text-base"
                                       aria-label={`${bundled ? 'Bundles' : 'Quantity'} for ${lineProduct.name}${colourName ? ` (${colourName})` : ''}`}
                                     />
                                     <button
                                       type="button"
                                       onClick={() => removeFromCart(lineKey)}
-                                      className="text-sm text-ink-muted hover:text-brand"
+                                      className="text-sm text-ink-muted transition-colors hover:text-brand"
                                     >
                                       Remove
                                     </button>
@@ -525,21 +534,19 @@ export function CartPage() {
               ))}
             </div>
 
-            <div className="mt-8 rounded-2xl border border-ink/8 bg-canvas-warm/50 p-6">
-              {/* Delivery / Invoicing Information Form */}
-              <div className="mb-6 rounded-xl border border-ink/10 bg-surface p-5">
-                <h3 className="text-sm font-bold text-ink mb-1 flex items-center gap-2">
-                  <svg className="w-4 h-4 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                  </svg>
-                  Delivery & Tax Invoice Details
-                </h3>
-                <p className="text-xs text-ink-faint mb-4">
-                  These details will appear on your official GST Tax Invoice and delivery parcel.
-                </p>
+            <aside className="space-y-4 lg:sticky lg:top-[calc(var(--header-height,4.5rem)+1rem)]">
+              <div className="overflow-hidden rounded-[1.35rem] border border-outline/70 bg-white">
+                <div className="border-b border-outline/50 bg-[linear-gradient(180deg,#f8f6f3_0%,#ffffff_100%)] px-5 py-4">
+                  <p className="label-caps text-brand">Delivery</p>
+                  <h3 className="mt-1 font-accent text-2xl font-medium tracking-tight text-ink">
+                    Invoice & shipping
+                  </h3>
+                  <p className="mt-1 text-xs text-ink-faint">
+                    These details appear on your GST tax invoice and delivery parcel.
+                  </p>
+                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                <div className="grid grid-cols-1 gap-3.5 p-5 sm:grid-cols-2">
                   <FormField
                     label="Contact Name"
                     required
@@ -637,115 +644,105 @@ export function CartPage() {
                 </div>
               </div>
 
-              {/* Order Total Breakdown */}
-              <div className="space-y-2 border-t border-ink/10 pt-4">
-                <div className="flex items-center justify-between text-sm text-ink-muted">
-                  <span>{applyGst ? 'Taxable Subtotal:' : 'Subtotal:'}</span>
-                  <span className="font-mono font-medium text-ink">
-                    {pricesVisible ? formatPrice(subtotal) : `${lines.length} styles`}
-                  </span>
+              <div className="overflow-hidden rounded-[1.35rem] border border-outline/70 bg-obsidian p-5 text-white">
+                <p className="label-caps text-brand">Order total</p>
+                <div className="mt-4 space-y-2">
+                  <div className="flex items-center justify-between text-sm text-white/60">
+                    <span>{applyGst ? 'Taxable subtotal' : 'Subtotal'}</span>
+                    <span className="font-mono font-medium text-white">
+                      {pricesVisible ? formatPrice(subtotal) : `${lines.length} styles`}
+                    </span>
+                  </div>
+                  {pricesVisible && applyGst && gstRate > 0 && (
+                    <div className="flex items-center justify-between text-xs text-white/45">
+                      <span>GST ({gstRate}%)</span>
+                      <span className="font-mono font-medium text-white/80">{formatPrice(gstAmount)}</span>
+                    </div>
+                  )}
+                  {pricesVisible && !applyGst && (
+                    <div className="flex items-center justify-between text-xs text-white/45">
+                      <span>GST (tax exempt)</span>
+                      <span className="font-mono font-medium text-white/80">₹0</span>
+                    </div>
+                  )}
+                  {pricesVisible && totalSave > 0 && (
+                    <p className="text-xs font-medium text-emerald-300">
+                      {formatYouSave(totalSave)} saved on this order
+                    </p>
+                  )}
+                  <div className="flex items-end justify-between border-t border-white/10 pt-3">
+                    <span className="text-sm font-medium text-white/70">
+                      {applyGst && gstRate > 0 ? `Grand total (incl. ${gstRate}% GST)` : 'Grand total'}
+                    </span>
+                    <span className="font-accent text-3xl font-medium tabular-nums text-white">
+                      {pricesVisible ? formatPrice(grandTotal) : '—'}
+                    </span>
+                  </div>
                 </div>
-                {pricesVisible && applyGst && gstRate > 0 && (
-                  <div className="flex items-center justify-between text-xs text-ink-faint">
-                    <span>GST ({gstRate}%):</span>
-                    <span className="font-mono font-medium text-ink">{formatPrice(gstAmount)}</span>
-                  </div>
-                )}
-                {pricesVisible && !applyGst && (
-                  <div className="flex items-center justify-between text-xs text-stone-500">
-                    <span>GST (Tax Exempt):</span>
-                    <span className="font-mono font-medium text-stone-500">₹0</span>
-                  </div>
-                )}
-                {pricesVisible && totalSave > 0 && (
-                  <p className="text-xs font-medium text-emerald-700">
-                    {formatYouSave(totalSave)} saved on this order
+
+                <textarea
+                  value={note}
+                  maxLength={250}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="Optional delivery instructions or notes (max 250 characters)"
+                  className="mt-4 min-h-20 w-full rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-white/35"
+                />
+
+                {cartBlocked && (
+                  <p className="mt-4 text-xs font-medium text-rose-300">
+                    Reduce quantities to available stock before proceeding.
                   </p>
                 )}
-                <div className="flex items-center justify-between border-t border-ink/10 pt-2">
-                  <span className="text-base font-bold text-ink">
-                    {applyGst && gstRate > 0 ? `Grand Total (incl. ${gstRate}% GST):` : 'Grand Total:'}
-                  </span>
-                  <span className="text-2xl font-bold font-mono text-emerald-800">
-                    {pricesVisible ? formatPrice(grandTotal) : '—'}
-                  </span>
+                {submitError && <p className="mt-4 text-xs font-medium text-rose-300">{submitError}</p>}
+
+                <div className="mt-5 flex flex-col gap-2.5">
+                  {pricesVisible && (
+                    <button
+                      type="button"
+                      onClick={handleRazorpayPayment}
+                      disabled={paying || submitting || cartBlocked || lines.length === 0}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-brand px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-50"
+                    >
+                      {paying ? 'Processing payment…' : `Pay online ${formatPrice(grandTotal)}`}
+                    </button>
+                  )}
+
+                  {quotationsEnabled ? (
+                    quoteEligible ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRequestNote(note)
+                          setRequestModalOpen(true)
+                        }}
+                        disabled={!profile || submitting || paying || cartBlocked}
+                        className="inline-flex w-full items-center justify-center rounded-full border border-white/30 px-6 py-3 text-sm font-semibold text-white transition hover:border-white hover:bg-white/10 disabled:opacity-50"
+                      >
+                        Request quotation
+                      </button>
+                    ) : (
+                      <p className="text-xs text-white/50">
+                        Quotations available from {formatPrice(minOrderAmount)}. Add more to ask for a
+                        discount or send an enquiry.
+                      </p>
+                    )
+                  ) : null}
+                  {quoteEligible && quotationCtaNote && (
+                    <p className="text-xs text-white/40">{quotationCtaNote}</p>
+                  )}
+
+                  <Button
+                    variant="whatsapp"
+                    disabled={!profile || submitting || paying || cartBlocked}
+                    className="w-full"
+                    onClick={() => void beginWhatsAppFlow('followup')}
+                  >
+                    WhatsApp follow-up
+                  </Button>
                 </div>
               </div>
-
-              <textarea
-                value={note}
-                maxLength={250}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="Optional delivery instructions or notes (Max 250 characters)"
-                className="mt-4 min-h-20 w-full rounded-xl border border-ink/10 bg-surface px-4 py-2.5 text-xs text-ink"
-              />
-
-              {cartBlocked && (
-                <p className="mt-4 text-xs font-medium text-red-600">
-                  Reduce quantities to available stock before proceeding.
-                </p>
-              )}
-              {submitError && <p className="mt-4 text-xs font-medium text-red-600">{submitError}</p>}
-
-              {/* Action Buttons */}
-              <div className="mt-6 flex flex-col sm:flex-row flex-wrap items-center gap-3">
-                {pricesVisible && (
-                  <button
-                    type="button"
-                    onClick={handleRazorpayPayment}
-                    disabled={paying || submitting || cartBlocked || lines.length === 0}
-                    className="w-full sm:w-auto flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm px-6 py-3.5 shadow-sm transition disabled:opacity-50 cursor-pointer"
-                  >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                    </svg>
-                    {paying ? 'Processing Payment...' : `Pay Online ${formatPrice(grandTotal)}`}
-                  </button>
-                )}
-
-                {quotationsEnabled ? (
-                  quoteEligible ? (
-                    <Button
-                      onClick={() => {
-                        setRequestNote(note)
-                        setRequestModalOpen(true)
-                      }}
-                      disabled={!profile || submitting || paying || cartBlocked}
-                      variant="ghost"
-                      className="w-full sm:w-auto"
-                    >
-                      Request Quotation
-                    </Button>
-                  ) : (
-                    <p className="w-full text-xs text-ink-muted">
-                      Quotations available from {formatPrice(minOrderAmount)}. Add more to ask for a
-                      discount or send an enquiry.
-                    </p>
-                  )
-                ) : null}
-                {quoteEligible && quotationCtaNote && (
-                  <p className="w-full text-xs text-ink-faint -mt-1">{quotationCtaNote}</p>
-                )}
-
-                <Button
-                  variant="whatsapp"
-                  disabled={!profile || submitting || paying || cartBlocked}
-                  className="w-full sm:w-auto"
-                  onClick={() => void beginWhatsAppFlow('followup')}
-                >
-                  WhatsApp follow-up
-                </Button>
-
-                <button
-                  type="button"
-                  onClick={clearCart}
-                  className="text-xs text-ink-muted hover:text-brand ml-auto"
-                >
-                  Clear cart
-                </button>
-              </div>
-            </div>
-          </>
+            </aside>
+          </div>
         )}
       </section>
 
@@ -774,7 +771,7 @@ export function CartPage() {
           <div
             role="dialog"
             aria-modal="true"
-            className="relative z-10 w-full max-w-md rounded-3xl border border-ink/10 bg-surface p-6 shadow-elevated"
+            className="relative z-10 w-full max-w-md rounded-3xl border border-outline/70 bg-white p-6 shadow-elevated"
           >
             <h2 className="font-accent text-2xl font-semibold text-ink">Request quotation</h2>
             <p className="mt-2 text-sm text-ink-muted">
@@ -785,7 +782,7 @@ export function CartPage() {
               value={requestNote}
               onChange={(event) => setRequestNote(event.target.value)}
               placeholder="What do you need? e.g. ask for a discount, colour preference, delivery date…"
-              className="mt-4 min-h-28 w-full rounded-xl border border-ink/10 bg-canvas px-4 py-3 text-sm text-ink"
+              className="mt-4 min-h-28 w-full rounded-xl border border-outline bg-canvas-warm/30 px-4 py-3 text-sm text-ink"
             />
             <p className="mt-2 text-xs text-ink-faint">
               Cart subtotal {formatPrice(subtotal)}
@@ -796,7 +793,7 @@ export function CartPage() {
                 type="button"
                 disabled={submitting}
                 onClick={() => setRequestModalOpen(false)}
-                className="flex-1 rounded-full border border-ink/10 px-4 py-2.5 text-sm font-medium text-ink-muted hover:bg-ink/[0.04] disabled:opacity-60"
+                className="flex-1 rounded-full border border-outline px-4 py-2.5 text-sm font-medium text-ink-muted hover:bg-canvas-warm disabled:opacity-60"
               >
                 Cancel
               </button>
@@ -804,7 +801,7 @@ export function CartPage() {
                 type="button"
                 disabled={submitting || !profile}
                 onClick={() => void submitQuotationRequest()}
-                className="flex-1 rounded-full bg-ink px-4 py-2.5 text-sm font-medium text-canvas hover:bg-ink/90 disabled:opacity-60"
+                className="flex-1 rounded-full bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60"
               >
                 {submitting ? 'Sending…' : 'Send request'}
               </button>
@@ -812,6 +809,6 @@ export function CartPage() {
           </div>
         </div>
       )}
-    </>
+    </div>
   )
 }

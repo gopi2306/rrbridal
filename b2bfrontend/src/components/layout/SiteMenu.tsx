@@ -1,14 +1,16 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion, type Variants } from 'framer-motion'
+import { FloralAccent } from '@/components/access/AccessDecor'
 import { useSiteContent } from '@/context/SiteContentContext'
-import { categories } from '@/lib/data'
+import { categories, getCategoryImage } from '@/lib/data'
 import { useGeneralEnquiryUrl } from '@/lib/whatsapp'
 import { useShop } from '@/context/ShopContext'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useCatalog } from '@/context/CatalogContext'
 import { useAccess } from '@/context/AccessContext'
+import { mediaSrc } from '@/lib/media'
 
 interface SiteMenuProps {
   open: boolean
@@ -16,18 +18,28 @@ interface SiteMenuProps {
 }
 
 const PAGE_LINKS = [
-  { to: '/', label: 'Home', hint: 'Start here' },
-  { to: '/about', label: 'About', hint: 'Our wholesale story' },
-  { to: '/enquiries', label: 'My Enquiries', hint: 'Quotes & offers progress' },
-  { to: '/orders', label: 'My Orders', hint: 'Track fulfillment & receipts' },
-  { to: '/premium', label: 'Bridal', hint: 'Premium & occasion' },
-  { to: '/contact', label: 'Contact', hint: 'Trade enquiries' },
+  { to: '/', label: 'Home' },
+  { to: '/collections', label: 'Collections' },
+  { to: '/about', label: 'About' },
+  { to: '/enquiries', label: 'My Enquiries' },
+  { to: '/orders', label: 'My Orders' },
+  { to: '/contact', label: 'Contact' },
 ] as const
 
 const panel: Variants = {
   hidden: { opacity: 0 },
   show: { opacity: 1, transition: { duration: 0.28 } },
   exit: { opacity: 0, transition: { duration: 0.2 } },
+}
+
+const listStagger: Variants = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.045, delayChildren: 0.08 } },
+}
+
+const listItem: Variants = {
+  hidden: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] } },
 }
 
 function MenuIconBtn({
@@ -48,7 +60,7 @@ function MenuIconBtn({
   external?: boolean
 }) {
   const className =
-    'relative flex h-9 w-9 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-canvas-warm hover:text-brand'
+    'relative flex h-9 w-9 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-brand-soft hover:text-brand'
 
   const badge =
     count !== undefined && count > 0 ? (
@@ -64,9 +76,7 @@ function MenuIconBtn({
     </>
   )
 
-  const tip = (node: ReactNode) => (
-    <Tooltip label={label}>{node}</Tooltip>
-  )
+  const tip = (node: ReactNode) => <Tooltip label={label}>{node}</Tooltip>
 
   if (href) {
     return tip(
@@ -96,16 +106,6 @@ function MenuIconBtn({
       {inner}
     </button>,
   )
-}
-
-const collectionGrid: Variants = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.05, delayChildren: 0.12 } },
-}
-
-const collectionCard: Variants = {
-  hidden: { opacity: 0, y: 12 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] } },
 }
 
 function CartIcon() {
@@ -151,18 +151,25 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
   const { branding } = useSiteContent()
   const { categories: liveCategories } = useCatalog()
   const whatsappUrl = useGeneralEnquiryUrl()
-  const collectionCategories = liveCategories.length > 0
-    ? liveCategories.map((category, index) => {
-        const staticCategory = categories.find((item) => item.id === category.key)
-        return {
-          id: category.key,
-          title: category.name,
-          href: `/${category.key}`,
-          image: staticCategory?.image ?? categories[index % categories.length].image,
-          productCount: category.productCount,
-        }
-      })
-    : categories.map((category) => ({ ...category, productCount: undefined }))
+  const liveByKey = new Map(liveCategories.map((category) => [category.key, category]))
+  const collectionCategories = [
+    ...categories.map((category) => ({
+      id: category.id,
+      title: category.title,
+      href: category.href,
+      image: category.image,
+      productCount: liveByKey.get(category.id)?.productCount,
+    })),
+    ...liveCategories
+      .filter((category) => !categories.some((item) => item.id === category.key))
+      .map((category, index) => ({
+        id: category.key,
+        title: category.name,
+        href: `/${category.key}`,
+        image: getCategoryImage(category.key, index),
+        productCount: category.productCount,
+      })),
+  ]
 
   useEffect(() => {
     if (!open) return
@@ -182,9 +189,6 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
 
-  const cartLabel = 'Cart'
-  const wishLabel = 'Wishlist'
-
   return (
     <AnimatePresence>
       {open && (
@@ -192,42 +196,38 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
           role="dialog"
           aria-modal="true"
           aria-label="Site navigation"
-          className="fixed inset-0 z-[60] flex flex-col bg-white"
+          className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-white"
           variants={reduced ? undefined : panel}
           initial="hidden"
           animate="show"
           exit="exit"
         >
-          <div className="shrink-0 border-b border-outline/40 px-margin-mobile py-3 md:px-margin-desktop">
-            <div className="mx-auto flex max-w-container-max items-center gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="label-caps text-brand">Menu</p>
-                <p className="truncate text-xs text-ink-muted">{branding.name}</p>
-              </div>
+          <FloralAccent tone="light" variant="panel" className="opacity-60" />
 
-              <div className="flex shrink-0 items-center gap-0.5 glass rounded-full p-0.5">
-                <MenuIconBtn to="/cart" onClick={onClose} label={cartLabel} count={cartCount}>
+          <div className="relative shrink-0 border-b border-outline/40 bg-white/80 backdrop-blur-md">
+            <div className="mx-auto flex max-w-container-max items-center gap-3 px-margin-mobile py-3 md:px-margin-desktop">
+              <Link to="/" onClick={onClose} className="min-w-0 flex-1" aria-label={branding.name}>
+                <img
+                  src={mediaSrc(branding.logoUrl)}
+                  alt={branding.name}
+                  className="h-10 w-auto md:h-12"
+                />
+              </Link>
+
+              <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-outline/70 bg-white p-0.5">
+                <MenuIconBtn to="/cart" onClick={onClose} label="Cart" count={cartCount}>
                   <CartIcon />
                 </MenuIconBtn>
-                <MenuIconBtn to="/wishlist" onClick={onClose} label={wishLabel} count={wishlistCount}>
+                <MenuIconBtn to="/wishlist" onClick={onClose} label="Wishlist" count={wishlistCount}>
                   <HeartIcon />
                 </MenuIconBtn>
-                {session?.authenticated ? (
-                  <MenuIconBtn to="/profile" onClick={onClose} label="Account profile">
-                    <UserIcon />
-                  </MenuIconBtn>
-                ) : profile ? (
-                  <MenuIconBtn to="/profile" onClick={onClose} label="Retailer profile">
+                {session?.authenticated || profile ? (
+                  <MenuIconBtn to="/profile" onClick={onClose} label="Profile">
                     <UserIcon />
                   </MenuIconBtn>
                 ) : null}
                 <span className="mx-0.5 h-5 w-px bg-outline/60" aria-hidden />
-                <MenuIconBtn
-                  href={whatsappUrl}
-                  onClick={onClose}
-                  label="WhatsApp"
-                  external
-                >
+                <MenuIconBtn href={whatsappUrl} onClick={onClose} label="WhatsApp" external>
                   <WhatsAppIcon />
                 </MenuIconBtn>
               </div>
@@ -236,7 +236,7 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
                 type="button"
                 onClick={onClose}
                 aria-label="Close menu"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline/70 bg-surface text-ink transition-colors hover:border-brand hover:text-brand"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-obsidian text-white transition-colors hover:bg-brand"
               >
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
                   <path d="M18 6 6 18M6 6l12 12" />
@@ -245,76 +245,65 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
             </div>
           </div>
 
-          <div className="flex flex-1 flex-col overflow-y-auto overscroll-contain">
+          <div className="relative flex flex-1 flex-col overflow-y-auto overscroll-contain">
             <div className="px-margin-mobile py-6 md:px-margin-desktop md:py-8">
-              <div className="mx-auto grid max-w-container-max gap-8 lg:grid-cols-12 lg:gap-10">
-                <nav className="lg:col-span-4" aria-label="Pages">
-                  <p className="label-caps text-ink-faint">Pages</p>
-                  <ul className="mt-3 glass divide-y divide-outline/50 overflow-hidden rounded-2xl">
-                    {PAGE_LINKS.map((link, i) => (
-                      <li key={link.to}>
-                        <Link
-                          to={link.to}
-                          onClick={onClose}
-                          className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-brand/[0.04]"
-                        >
-                          <span className="label-caps w-5 shrink-0 text-[10px] text-ink-faint">
-                            {String(i + 1).padStart(2, '0')}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium text-ink group-hover:text-brand">
-                              {link.label}
-                            </span>
-                            <span className="mt-0.5 block text-xs text-ink-faint">{link.hint}</span>
-                          </span>
-                          <span className="text-ink-faint group-hover:text-brand" aria-hidden>
-                            →
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </nav>
-
-                <div className="lg:col-span-8">
-                  <p className="label-caps text-brand">Collections</p>
-                  <p className="mt-1 text-sm text-ink-muted">Wholesale categories · MOQ on every style</p>
-
-                  <motion.div
-                    className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3"
-                    variants={reduced ? undefined : collectionGrid}
+              <div className="mx-auto max-w-container-max">
+                <nav aria-label="Primary">
+                  <motion.ul
+                    className="flex flex-wrap gap-2"
+                    variants={reduced ? undefined : listStagger}
                     initial="hidden"
                     animate="show"
                   >
-                    {collectionCategories.map((cat, i) => (
-                      <motion.div key={cat.id} variants={reduced ? undefined : collectionCard}>
+                    {PAGE_LINKS.map((link) => (
+                      <motion.li key={link.to} variants={reduced ? undefined : listItem}>
+                        <Link
+                          to={link.to}
+                          onClick={onClose}
+                          className="inline-flex items-center rounded-full border border-outline/70 bg-white px-4 py-2 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink transition-all hover:border-brand hover:bg-brand hover:text-white"
+                        >
+                          {link.label}
+                        </Link>
+                      </motion.li>
+                    ))}
+                  </motion.ul>
+                </nav>
+
+                <div className="mt-8 border-t border-outline/50 pt-7 md:mt-10 md:pt-9">
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <p className="label-caps text-brand">Collections</p>
+                      <h2 className="mt-1 font-accent text-3xl font-medium tracking-tight text-ink md:text-4xl">
+                        Shop by category
+                      </h2>
+                    </div>
+                    <p className="text-sm text-ink-muted">Wholesale categories · MOQ on every style</p>
+                  </div>
+
+                  <motion.div
+                    className="mt-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3"
+                    variants={reduced ? undefined : listStagger}
+                    initial="hidden"
+                    animate="show"
+                  >
+                    {collectionCategories.map((cat) => (
+                      <motion.div key={cat.id} variants={reduced ? undefined : listItem}>
                         <Link
                           to={cat.href}
                           onClick={onClose}
-                          className="group block overflow-hidden rounded-2xl bg-surface shadow-soft ring-1 ring-white/70 transition-[ring-color,transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-elevated hover:ring-brand/40"
+                          className="group relative block overflow-hidden rounded-xl transition-transform duration-300 hover:-translate-y-0.5"
                         >
-                          <div className="relative aspect-[4/5] overflow-hidden">
-                            <img
-                              src={cat.image}
-                              alt=""
-                              className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                              loading="lazy"
-                            />
-                            <div className="absolute inset-0 bg-linear-to-t from-obsidian/80 via-obsidian/10 to-transparent transition-opacity duration-300 group-hover:from-obsidian/90" />
-                            <div className="absolute inset-x-0 bottom-0 p-2.5 transition-transform duration-300 group-hover:translate-y-[-2px]">
-                              <span className="label-caps text-[9px] text-inverse-faint">
-                                {String(i + 1).padStart(2, '0')}
-                              </span>
-                              <p className="mt-0.5 line-clamp-2 text-xs font-medium leading-snug text-inverse">
-                                {cat.title}
-                              </p>
-                              {cat.productCount !== undefined && (
-                                <p className="mt-1 text-[10px] text-inverse-faint">
-                                  {cat.productCount} {cat.productCount === 1 ? 'product' : 'products'}
-                                </p>
-                              )}
-                            </div>
-                          </div>
+                          <img
+                            src={cat.image}
+                            alt={cat.title}
+                            className="aspect-[16/8] w-full object-contain transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                            loading="lazy"
+                          />
+                          {cat.productCount !== undefined && (
+                            <span className="absolute bottom-2 right-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-medium text-ink shadow-sm backdrop-blur-sm">
+                              {cat.productCount} {cat.productCount === 1 ? 'style' : 'styles'}
+                            </span>
+                          )}
                         </Link>
                       </motion.div>
                     ))}
@@ -323,7 +312,7 @@ export function SiteMenu({ open, onClose }: SiteMenuProps) {
               </div>
             </div>
 
-            <div className="mt-auto shrink-0 border-t border-outline/30 px-margin-mobile py-3 md:px-margin-desktop">
+            <div className="relative mt-auto shrink-0 border-t border-outline/30 bg-white/70 px-margin-mobile py-3 backdrop-blur-sm md:px-margin-desktop">
               <p className="mx-auto max-w-container-max text-center text-[11px] text-ink-faint">
                 {branding.locationNote} · {branding.tagline}
               </p>

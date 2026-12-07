@@ -1,4 +1,4 @@
-import { BreadcrumbBar } from '@/components/layout/BreadcrumbBar'
+import { AccountHeaderAction, AccountPageHeader } from '@/components/layout/AccountPageHeader'
 import { Button } from '@/components/ui/Button'
 import { ProductCard } from '@/components/product/ProductCard'
 import { useShop } from '@/context/ShopContext'
@@ -12,37 +12,50 @@ export function WishlistPage() {
     .filter((product) => product !== undefined)
 
   return (
-    <>
-      <BreadcrumbBar items={[{ label: 'Home', href: '/' }, { label: 'Wishlist' }]} />
+    <div className="pb-16">
+      <AccountPageHeader
+        eyebrow="Saved"
+        title="Wishlist"
+        subtitle="Pieces saved for your next wholesale order."
+        breadcrumb={[{ label: 'Home', href: '/' }, { label: 'Wishlist' }]}
+        actions={
+          products.length > 0 ? (
+            <AccountHeaderAction to="/collections">Browse more</AccountHeaderAction>
+          ) : undefined
+        }
+      />
 
-      <section className="mx-auto max-w-7xl page-x py-12 md:py-16">
-        <h1 className="font-display text-3xl font-semibold text-ink sm:text-4xl">Wishlist</h1>
-        <p className="mt-2 text-sm text-ink-muted">
-          Saved pieces for your next wholesale order — stored locally in this demo.
-        </p>
-
+      <section className="mx-auto max-w-container-max px-margin-mobile py-8 md:px-margin-desktop md:py-10">
         {loading ? (
-          <p className="mt-12 text-center text-ink-muted">Loading saved products…</p>
+          <p className="text-center text-ink-muted">Loading saved products…</p>
         ) : error ? (
-          <div className="mt-12 text-center">
-            <p className="text-red-600">{error}</p>
-            <Button className="mt-4" onClick={retry}>Try again</Button>
+          <div className="text-center">
+            <p className="text-rose-600">{error}</p>
+            <Button className="mt-4" onClick={retry}>
+              Try again
+            </Button>
           </div>
         ) : products.length === 0 ? (
-          <div className="mt-12 rounded-2xl border border-dashed border-ink/15 bg-canvas-warm/50 p-12 text-center">
-            <p className="text-ink-muted">No saved items yet.</p>
-            <Button to="/readymade" className="mt-6">
+          <div className="rounded-[1.35rem] border border-dashed border-outline bg-canvas-warm/40 px-6 py-14 text-center">
+            <p className="font-accent text-2xl text-ink">No saved items yet</p>
+            <p className="mt-2 text-sm text-ink-muted">Tap the heart on any style to keep it here.</p>
+            <Button to="/collections" className="mt-6">
               Explore collections
             </Button>
           </div>
         ) : (
-          <div className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {products.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
+          <>
+            <p className="mb-5 text-sm text-ink-muted">
+              {products.length} saved {products.length === 1 ? 'style' : 'styles'}
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {products.map((product) => (
+                <ProductCard key={product.id} product={product} nameOverlay />
+              ))}
+            </div>
+          </>
         )}
       </section>
-    </>
+    </div>
   )
 }

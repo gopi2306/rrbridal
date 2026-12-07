@@ -36,6 +36,13 @@ const ICONS: Record<string, ReactNode> = {
       <rect x="14" y="14" width="7" height="7" rx="1.5" />
     </Icon>
   ),
+  '/admin/colour-inventory': (
+    <Icon>
+      <circle cx="8" cy="9" r="3.25" />
+      <circle cx="15.5" cy="8" r="3.25" />
+      <circle cx="12" cy="14.5" r="3.25" />
+    </Icon>
+  ),
   '/admin/content': (
     <Icon>
       <path d="M4 5h16M4 10h10M4 15h16M4 20h10" />

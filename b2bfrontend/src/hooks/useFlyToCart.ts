@@ -69,6 +69,8 @@ export function useFlyToCart(options?: {
         bagOrigin?: { x: number; y: number }
         /** Add without launching another fly (e.g. extra colour lines). */
         skipAnimation?: boolean
+        /** Allow overlapping flies (e.g. staggered “add complete look”). */
+        allowOverlap?: boolean
       },
     ): FlyAddResult => {
       const ok = wouldAddSucceed(product, colourId)
@@ -80,7 +82,7 @@ export function useFlyToCart(options?: {
         return 'blocked'
       }
 
-      if (anim?.skipAnimation || !isTactileCartEnabled || busyRef.current) {
+      if (anim?.skipAnimation || !isTactileCartEnabled || (busyRef.current && !anim?.allowOverlap)) {
         if (!anim?.skipAnimation) emitBadgePop()
         return 'added'
       }
@@ -95,17 +97,18 @@ export function useFlyToCart(options?: {
         return 'added'
       }
 
-      busyRef.current = true
+      if (!anim?.allowOverlap) {
+        busyRef.current = true
+        window.setTimeout(() => {
+          busyRef.current = false
+        }, 2000)
+      }
       emitFlyToCart({
         imageUrl,
         from,
         mode: anim?.mode ?? 'fly',
         bagOrigin: anim?.bagOrigin,
       })
-      // Allow next fly after the typical timeline (~1.8s).
-      window.setTimeout(() => {
-        busyRef.current = false
-      }, 2000)
 
       return 'added'
     },

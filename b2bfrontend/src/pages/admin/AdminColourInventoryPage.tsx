@@ -6,6 +6,7 @@ import {
   adminColourInventoryExport,
   adminColourInventoryImport,
   adminColourInventoryMovements,
+  adminColourInventoryRemoveColour,
   adminColourInventorySet,
   adminDatabases,
   type ColourInventoryColour,
@@ -40,6 +41,7 @@ type PendingImport = {
 }
 
 type AdjustTarget = { product: ColourInventoryProduct; colour: ColourInventoryColour }
+type RemoveTarget = { product: ColourInventoryProduct; colour: ColourInventoryColour }
 type HistoryTarget = { product: ColourInventoryProduct; colour?: ColourInventoryColour }
 
 const MAX_PIECES = 10_000_000
@@ -67,6 +69,38 @@ function formatWhen(value: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
+const DEFAULT_NEW_COLOUR_HEX = '#c8a2c8'
+
+/** Resolve a CSS colour name or #hex into #rrggbb for the colour picker. */
+function resolveColourToHex(input: string): string | null {
+  const value = input.trim()
+  if (!value) return null
+
+  const shortHex = value.match(/^#([0-9a-f]{3})$/i)
+  if (shortHex) {
+    const [r, g, b] = shortHex[1]
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase()
+  }
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value.toLowerCase()
+
+  if (typeof document === 'undefined') return null
+
+  const probe = document.createElement('span')
+  probe.style.color = 'rgb(1, 2, 3)'
+  probe.style.color = value
+  // Browser leaves the sentinel when the name is not a valid CSS colour.
+  if (probe.style.color === 'rgb(1, 2, 3)') return null
+
+  document.body.appendChild(probe)
+  const computed = getComputedStyle(probe).color
+  document.body.removeChild(probe)
+
+  const match = computed.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/i)
+  if (!match) return null
+  const toHex = (part: string) => Number(part).toString(16).padStart(2, '0')
+  return `#${toHex(match[1])}${toHex(match[2])}${toHex(match[3])}`
+}
+
 export function AdminColourInventoryPage() {
   const [databases, setDatabases] = useState<{ key: string; label: string }[]>([])
   const [databaseKey, setDatabaseKey] = useState('')
@@ -79,7 +113,8 @@ export function AdminColourInventoryPage() {
   const [extraColours, setExtraColours] = useState<Record<string, ColourInventoryColour[]>>({})
   const [newColourFor, setNewColourFor] = useState<ColourInventoryProduct | null>(null)
   const [newColourName, setNewColourName] = useState('')
-  const [newColourHex, setNewColourHex] = useState('#c8a2c8')
+  const [newColourHex, setNewColourHex] = useState(DEFAULT_NEW_COLOUR_HEX)
+  const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null)
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [total, setTotal] = useState(0)
@@ -191,6 +226,11 @@ export function AdminColourInventoryPage() {
     })
   }
 
+  const resetNewColourForm = () => {
+    setNewColourName('')
+    setNewColourHex(DEFAULT_NEW_COLOUR_HEX)
+  }
+
   const confirmNewColour = async () => {
     if (!newColourFor) return
     const name = newColourName.trim()
@@ -198,11 +238,16 @@ export function AdminColourInventoryPage() {
       setError('Enter a colour name.')
       return
     }
+    const hex = newColourHex.trim()
+    if (hex && !/^#[0-9a-fA-F]{6}$/.test(hex)) {
+      setError('Hex code must look like #aabbcc.')
+      return
+    }
     setBusy('new-colour')
     setError('')
     setNotice('')
     try {
-      const result = await adminColourInventoryCreateColour(databaseKey, name, newColourHex)
+      const result = await adminColourInventoryCreateColour(databaseKey, name, hex || undefined)
       setColourOptions((current) =>
         current.some((item) => item.colourId === result.colour.colourId)
           ? current
@@ -215,9 +260,50 @@ export function AdminColourInventoryPage() {
           : `${result.colour.name} already exists; mapped it to ${newColourFor.sku}.`,
       )
       setNewColourFor(null)
-      setNewColourName('')
+      resetNewColourForm()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to create the colour.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const unmapColourLocal = (productId: string, colourId: string) => {
+    setExtraColours((current) => ({
+      ...current,
+      [productId]: (current[productId] ?? []).filter((colour) => colour.colourId !== colourId),
+    }))
+    setDrafts((current) => {
+      const copy = { ...current }
+      delete copy[draftKey(productId, colourId)]
+      return copy
+    })
+  }
+
+  const confirmRemoveColour = async () => {
+    if (!removeTarget) return
+    const { product, colour } = removeTarget
+    if (!colour.hasRow) {
+      unmapColourLocal(product.id, colour.colourId)
+      setRemoveTarget(null)
+      setNotice(`Removed ${colour.name} from ${product.sku}.`)
+      return
+    }
+    setBusy('remove-colour')
+    setError('')
+    setNotice('')
+    try {
+      const updated = await adminColourInventoryRemoveColour({
+        databaseKey,
+        productId: product.id,
+        colourId: colour.colourId,
+      })
+      replaceProduct(updated)
+      unmapColourLocal(product.id, colour.colourId)
+      setNotice(`Removed ${colour.name} from ${product.sku}.`)
+      setRemoveTarget(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to remove the colour.')
     } finally {
       setBusy('')
     }
@@ -539,7 +625,7 @@ export function AdminColourInventoryPage() {
                           value=""
                           onChange={(event) => {
                             if (event.target.value === NEW_COLOUR) {
-                              setNewColourName('')
+                              resetNewColourForm()
                               setNewColourFor(product)
                               return
                             }
@@ -580,16 +666,19 @@ export function AdminColourInventoryPage() {
                             key={colour.colourId}
                             className="grid items-center gap-3 px-5 py-3 md:grid-cols-[minmax(0,1.4fr)_8rem_8rem_minmax(0,1fr)]"
                           >
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex min-w-0 items-center gap-2.5">
                               <span
                                 className="h-5 w-5 shrink-0 rounded-full ring-1 ring-ink/15"
                                 style={{ backgroundColor: colour.hexCode || '#e7e0d5' }}
                                 aria-hidden="true"
                               />
-                              <span className="text-sm text-ink">{colour.name}</span>
-                              {!colour.hasRow && (
-                                <span className="text-[11px] text-ink-faint">not set</span>
-                              )}
+                              <div className="min-w-0">
+                                <p className="truncate text-sm text-ink">{colour.name}</p>
+                                <p className="truncate text-[11px] text-ink-faint">
+                                  {colour.hexCode || 'No hex'}
+                                  {!colour.hasRow ? ' · not set' : ''}
+                                </p>
+                              </div>
                             </div>
 
                             <div className="flex items-center justify-end gap-2">
@@ -616,7 +705,7 @@ export function AdminColourInventoryPage() {
                               {dirty && <span className="ml-1 text-[11px] text-amber-700">unsaved</span>}
                             </p>
 
-                            <div className="flex justify-end gap-1">
+                            <div className="flex flex-wrap justify-end gap-1">
                               <AdminButton
                                 variant="secondary"
                                 disabled={ioBusy}
@@ -626,6 +715,13 @@ export function AdminColourInventoryPage() {
                               </AdminButton>
                               <AdminButton variant="ghost" onClick={() => void openHistory(product, colour)}>
                                 History
+                              </AdminButton>
+                              <AdminButton
+                                variant="danger"
+                                disabled={ioBusy || busy === 'remove-colour'}
+                                onClick={() => setRemoveTarget({ product, colour })}
+                              >
+                                Remove
                               </AdminButton>
                             </div>
                           </li>
@@ -664,22 +760,39 @@ export function AdminColourInventoryPage() {
               </p>
               <AdminInput
                 value={newColourName}
-                onChange={(event) => setNewColourName(event.target.value)}
+                onChange={(event) => {
+                  const nextName = event.target.value
+                  setNewColourName(nextName)
+                  const resolved = resolveColourToHex(nextName)
+                  if (resolved) setNewColourHex(resolved)
+                }}
                 placeholder="Colour name, e.g. Teal"
                 maxLength={60}
                 className="w-full"
                 aria-label="Colour name"
               />
-              <label className="flex items-center gap-3 text-xs text-ink-muted">
+              <div className="flex items-center gap-3">
                 <input
                   type="color"
-                  value={newColourHex}
+                  value={/^#[0-9a-fA-F]{6}$/.test(newColourHex) ? newColourHex : DEFAULT_NEW_COLOUR_HEX}
                   onChange={(event) => setNewColourHex(event.target.value)}
                   className="h-9 w-12 cursor-pointer rounded border border-ink/15 bg-transparent p-0.5"
-                  aria-label="Colour swatch"
+                  aria-label="Colour swatch picker"
                 />
-                Swatch shown to customers
-              </label>
+                <AdminInput
+                  value={newColourHex}
+                  onChange={(event) => setNewColourHex(event.target.value)}
+                  onBlur={() => {
+                    const resolved = resolveColourToHex(newColourHex)
+                    if (resolved) setNewColourHex(resolved)
+                  }}
+                  placeholder="Hex code, e.g. #008080"
+                  maxLength={7}
+                  className="w-full"
+                  aria-label="Hex code"
+                />
+              </div>
+              <p className="text-xs text-ink-muted">Hex is the swatch shown to customers.</p>
             </div>
           ) : null
         }
@@ -690,6 +803,29 @@ export function AdminColourInventoryPage() {
           if (busy !== 'new-colour') setNewColourFor(null)
         }}
         onConfirm={() => void confirmNewColour()}
+      />
+
+      <AdminConfirmModal
+        open={removeTarget != null}
+        title="Remove this colour?"
+        description={
+          removeTarget ? (
+            <p>
+              Remove <span className="font-semibold text-ink">{removeTarget.colour.name}</span> from{' '}
+              <span className="font-semibold text-ink">{removeTarget.product.sku}</span>
+              {removeTarget.colour.hasRow && removeTarget.colour.qtyPieces > 0
+                ? `. Its ${removeTarget.colour.qtyPieces} pieces will be cleared from colour stock.`
+                : '.'}
+            </p>
+          ) : null
+        }
+        confirmLabel="Remove colour"
+        confirmVariant="danger"
+        busy={busy === 'remove-colour'}
+        onCancel={() => {
+          if (busy !== 'remove-colour') setRemoveTarget(null)
+        }}
+        onConfirm={() => void confirmRemoveColour()}
       />
 
       <AdminConfirmModal

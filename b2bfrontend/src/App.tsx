@@ -84,6 +84,7 @@ export default function App() {
             <Route path="wishlist" element={<WishlistPage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="product/:databaseKey/:productId" element={<ProductPage />} />
+            <Route path="collections" element={<CategoryPage />} />
             <Route path=":categoryId/*" element={<CategoryPage />} />
           </Route>
         </Routes>

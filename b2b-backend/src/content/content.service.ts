@@ -67,6 +67,7 @@ export class ContentService {
         ctaLabel: this.clean(dto.campaign.ctaLabel, 40),
         ctaHref: dto.campaign.ctaHref.trim(),
         imageUrl: dto.campaign.imageUrl.trim(),
+        productSkus: this.cleanSkuList(dto.campaign.productSkus ?? []),
       },
       premium: {
         eyebrow: this.clean(dto.premium.eyebrow, 80),
@@ -152,7 +153,13 @@ export class ContentService {
         trustChips: stored.hero?.trustChips?.length ? stored.hero.trustChips : fallback.hero.trustChips,
         slides: stored.hero?.slides?.length ? stored.hero.slides : fallback.hero.slides,
       },
-      campaign: { ...fallback.campaign, ...this.defined(stored.campaign) },
+      campaign: {
+        ...fallback.campaign,
+        ...this.defined(stored.campaign),
+        productSkus: Array.isArray(stored.campaign?.productSkus)
+          ? this.cleanSkuList(stored.campaign.productSkus)
+          : fallback.campaign.productSkus,
+      },
       premium: {
         ...fallback.premium,
         ...this.defined(stored.premium),
@@ -200,6 +207,21 @@ export class ContentService {
 
   private cleanList(values: string[], max: number) {
     return values.map((value) => this.clean(value, 40)).filter(Boolean).slice(0, max);
+  }
+
+  private cleanSkuList(values: string[]) {
+    const seen = new Set<string>();
+    const next: string[] = [];
+    for (const value of values) {
+      const sku = value.replace(/\s+/g, '').trim().slice(0, 64);
+      if (!sku) continue;
+      const key = sku.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      next.push(sku);
+      if (next.length >= 4) break;
+    }
+    return next;
   }
 
   private stableId(value: string | undefined, fallback: string) {

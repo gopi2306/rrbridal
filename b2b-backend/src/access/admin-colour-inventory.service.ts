@@ -10,6 +10,7 @@ import {
   ColourInventoryMovementsQueryDto,
   ColourInventoryQueryDto,
   ImportColourInventoryDto,
+  RemoveColourInventoryDto,
   SetColourInventoryDto,
 } from './access.dto';
 
@@ -131,10 +132,34 @@ export class AdminColourInventoryService {
     const result = await this.colourStock.createColour(
       db,
       databaseKey,
-      { name: dto.name, hexCode: dto.hexCode },
+      { name: dto.name, code: dto.code, hexCode: dto.hexCode },
       actor,
     );
     return { databaseKey, ...result };
+  }
+
+  async removeColour(dto: RemoveColourInventoryDto, actor?: string) {
+    const databaseKey = requireWriteDatabaseKey(dto.databaseKey);
+    const db = await this.registry.database(databaseKey);
+    const product = await this.colourStock.loadProduct(db, dto.productId, databaseKey);
+    if (!product.sku) throw new BadRequestException('Product has no SKU');
+
+    let colourRef = product.colours.find((candidate) => candidate.colourId === dto.colourId);
+    if (!colourRef) {
+      const row = (await this.colourStock.rowsForSku(databaseKey, product.sku)).find(
+        (candidate) => candidate.colourId === dto.colourId,
+      );
+      if (!row) throw new BadRequestException('Colour is not mapped to this product');
+      colourRef = {
+        colourId: row.colourId,
+        code: row.colourCode,
+        name: row.colourName,
+        hexCode: row.hexCode,
+      };
+    }
+
+    await this.colourStock.removeColour(db, databaseKey, product, colourRef, { actor });
+    return this.getProduct(dto.productId, databaseKey);
   }
 
   async setProduct(id: string, dto: SetColourInventoryDto, actor?: string) {

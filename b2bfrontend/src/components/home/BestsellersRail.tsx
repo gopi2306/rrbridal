@@ -72,6 +72,7 @@ export function BestsellersRail() {
           <div
             ref={railRef}
             onScroll={sync}
+            data-cursor="drag"
             className="hide-scrollbar -mx-margin-mobile flex snap-x snap-mandatory scroll-px-margin-mobile gap-4 overflow-x-auto scroll-smooth px-margin-mobile pb-2 md:-mx-margin-desktop md:scroll-px-margin-desktop md:gap-6 md:px-margin-desktop"
           >
             {bestsellers.map((product, i) => (

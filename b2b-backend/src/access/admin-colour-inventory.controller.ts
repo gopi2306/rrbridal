@@ -8,6 +8,7 @@ import {
   CreateColourDto,
   ColourInventoryQueryDto,
   ImportColourInventoryDto,
+  RemoveColourInventoryDto,
   SetColourInventoryDto,
 } from './access.dto';
 import { AdminColourInventoryService } from './admin-colour-inventory.service';
@@ -49,6 +50,11 @@ export class AdminColourInventoryController {
   @Patch('adjust')
   adjust(@Body() dto: AdjustColourInventoryDto, @Req() req: AdminRequest) {
     return this.colourInventory.adjust(dto, req.adminSession?.email);
+  }
+
+  @Post('unmap')
+  removeColour(@Body() dto: RemoveColourInventoryDto, @Req() req: AdminRequest) {
+    return this.colourInventory.removeColour(dto, req.adminSession?.email);
   }
 
   @Get('products/:id')
